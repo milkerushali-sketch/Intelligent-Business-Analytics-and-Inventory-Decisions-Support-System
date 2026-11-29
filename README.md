@@ -17,31 +17,31 @@ Authentication, role-based access control, and business account management.
 
 ## Technology Stack
 ```
-| Layer| Technologies |
-| --- | --- |
-|Frontend| React.js, Tailwind CSS |
-|Backend| Node.js, Express.js|
-|Database| PostgreSQL |
-|APIs| RESTful APIs|
-|Data Analytics| Python, Pandas, NumPy|
-|Machine Learning| Scikit-learn, FastAPI|
-|Generative AI| IBM watsonx.ai, Granite|
-|Business Intelligence| Microsoft Power BI|
-|Automation| n8n, MCP|
-|Version Control| Git, GitHub|
-|CI/CD| GitHub Actions|
-|Deployment| Vercel, Render|
+| Layer               | Technologies           |
+| ------------------- | ---------------------- |
+|Frontend             | React.js, Tailwind CSS |
+|Backend              | Node.js, Express.js    |
+|Database             | PostgreSQL             |
+|APIs                 | RESTful APIs           |
+|Data Analytics       | Python, Pandas, NumPy  |
+|Machine Learning     | Scikit-learn, FastAPI  |
+|Generative AI        | IBM watsonx.ai, Granite|
+|Business Intelligence| Microsoft Power BI     |
+|Automation           | n8n, MCP               |
+|Version Control      | Git, GitHub            |
+|CI/CD                | GitHub Actions         |
+|Deployment           | Vercel, Render         |
 ```
 
 ## REST API Endpoints
 ```
-|Method| Endpoint| Description|
-| --- | ---| --- |
-|POST| "/api/auth/login"| User authentication|
-|GET| "/api/products"| Retrieve product details|
-|POST| "/api/inventory/transactions"| Record stock movements|
-|GET| "/api/analytics/sales"| Retrieve sales analytics|
-|POST| "/api/forecast/demand"| Generate demand forecasts•|
+|Method| Endpoint                     | Description              |
+| ---  | -----------------------------| ------------------------ |
+|POST  | "/api/auth/login"            | User authentication      |
+|GET   | "/api/products"              | Retrieve product details |
+|POST  | "/api/inventory/transactions"| Record stock movements   |
+|GET   | "/api/analytics/sales"       | Retrieve sales analytics |
+|POST  | "/api/forecast/demand"       | Generate demand forecasts|
 ```
 
 ## System Architecture
@@ -182,14 +182,14 @@ Prerequisites:
 
 ## CI/CD & Deployment
 ```
-|Component| Platform|
-| --- | --- |
-|Frontend| Vercel|
-|Backend API| Render|
-|ML Service| Render|
-|Database| Hosted PostgreSQL|
-|CI/CD| GitHub Actions|
-|Source Control| GitHub|
+|Component     | Platform         |
+| ------------ | ---------------- |
+|Frontend      | Vercel           |
+|Backend API   | Render           |
+|ML Service    | Render           |
+|Database      | Hosted PostgreSQL|
+|CI/CD         | GitHub Actions   |
+|Source Control| GitHub           |
 ```
 - Automated build, linting, and testing workflows.
 - Independent deployment of frontend, backend, and ML services.
