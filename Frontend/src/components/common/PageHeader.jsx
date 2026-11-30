@@ -3,7 +3,7 @@ function PageHeader({ title, description, icon: Icon, action }) {
     <header className="flex flex-col gap-5 border-b border-slate-200 pb-6 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 items-start gap-4">
         {Icon && (
-          <span className="mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-blue-50 text-blue-700">
+          <span className="mt-1 inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-brand-100 bg-brand-50 text-brand-700">
             <Icon aria-hidden="true" size={21} strokeWidth={1.8} />
           </span>
         )}

@@ -1,76 +1,130 @@
 import { Bell, ChevronDown, Menu } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import Avatar from '../common/Avatar.jsx'
+import ProfileSettingsModal from '../profile/ProfileSettingsModal.jsx'
 import SearchInput from '../common/SearchInput.jsx'
+import { useProfile } from '../../hooks/useProfile.js'
 
-function TopNavbar({ title, onOpenSidebar }) {
+function TopNavbar({
+  title,
+  onOpenSidebar,
+  onEditProfile,
+  profileEditorOpen,
+  onCloseProfileEditor,
+}) {
+  const { profile } = useProfile()
+
+  function openProfileEditor(event) {
+    event.currentTarget.closest('details').open = false
+    onEditProfile()
+  }
+
+  function closeProfileDropdown(event) {
+    event.currentTarget.closest('details').open = false
+  }
+
   return (
-    <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8">
-      <div className="flex min-w-0 items-center gap-3">
-        <button
-          aria-label="Open navigation menu"
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
-          onClick={onOpenSidebar}
-          type="button"
-        >
-          <Menu aria-hidden="true" size={18} />
-        </button>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-slate-900 sm:text-[15px]">
-            {title}
-          </p>
-          <p className="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
-            Workspace <span className="px-1.5 text-slate-300">/</span>{' '}
-            <span className="text-slate-500">{title}</span>
-          </p>
-        </div>
-      </div>
-
-      <div className="hidden w-full max-w-[220px] lg:block">
-        <SearchInput />
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <button
-          aria-label="Notifications, coming soon"
-          className="relative inline-flex size-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
-          type="button"
-        >
-          <Bell aria-hidden="true" size={18} strokeWidth={1.8} />
-          <span className="absolute right-2 top-2 size-1.5 rounded-full bg-teal-500 ring-2 ring-white" />
-        </button>
-        <span aria-hidden="true" className="hidden h-8 w-px bg-slate-200 sm:block" />
-        <details className="group relative">
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-            <Avatar />
-            <span className="hidden text-left sm:block">
-              <span className="block text-xs font-semibold text-slate-800">
-                Business Owner
-              </span>
-              <span className="mt-0.5 block text-[11px] text-slate-400">
-                Workspace
-              </span>
-            </span>
-            <ChevronDown
-              aria-hidden="true"
-              className="hidden text-slate-400 transition-transform group-open:rotate-180 sm:block"
-              size={15}
-            />
-          </summary>
-          <div className="absolute right-0 top-[calc(100%+8px)] w-52 rounded-lg border border-slate-200 bg-white p-2 shadow-lg shadow-slate-900/10">
-            <p className="px-3 py-2 text-xs font-semibold text-slate-500">
-              Business Owner
+    <>
+      <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-border bg-white px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            aria-label="Open navigation menu"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-control border border-border text-slate-600 transition-colors hover:bg-slate-50 lg:hidden"
+            onClick={onOpenSidebar}
+            type="button"
+          >
+            <Menu aria-hidden="true" size={18} />
+          </button>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900 sm:text-[15px]">
+              {title}
             </p>
-            <Link
-              className="block rounded-md px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
-              to="/settings"
-            >
-              Workspace settings
-            </Link>
+            <p className="mt-0.5 hidden text-[11px] text-slate-400 sm:block">
+              Workspace <span className="px-1.5 text-slate-300">/</span>{' '}
+              <span className="text-slate-500">{title}</span>
+            </p>
           </div>
-        </details>
-      </div>
-    </header>
+        </div>
+
+        <div className="hidden w-full max-w-[220px] lg:block">
+          <SearchInput />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <button
+            aria-label="Notifications (visual only)"
+            className="inline-flex size-9 items-center justify-center rounded-control text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+            type="button"
+          >
+            <Bell aria-hidden="true" size={18} strokeWidth={1.8} />
+          </button>
+          <span aria-hidden="true" className="hidden h-8 w-px bg-slate-200 sm:block" />
+          <details className="group relative">
+            <summary
+              aria-label={`${profile.displayName} profile menu`}
+              className="flex cursor-pointer list-none items-center gap-2 rounded-control p-1.5 transition-colors hover:bg-slate-50 [&::-webkit-details-marker]:hidden"
+            >
+              <Avatar profile={profile} />
+              <span className="hidden max-w-36 text-left sm:block">
+                <span className="block truncate text-xs font-semibold text-slate-800">
+                  {profile.displayName}
+                </span>
+                <span className="mt-0.5 block text-[11px] text-slate-400">
+                  Profile
+                </span>
+              </span>
+              <ChevronDown
+                aria-hidden="true"
+                className="hidden text-slate-400 transition-transform group-open:rotate-180 sm:block"
+                size={15}
+              />
+            </summary>
+            <div className="profile-menu absolute right-0 top-[calc(100%+8px)] w-60 rounded-card border border-border bg-white p-2 shadow-popover">
+              <div className="flex items-center gap-3 px-3 py-3">
+                <Avatar className="size-10" profile={profile} />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">
+                    {profile.displayName}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Local profile
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-1 border-t border-border pt-2">
+                <button
+                  className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  onClick={openProfileEditor}
+                  type="button"
+                >
+                  Edit profile
+                </button>
+                <Link
+                  className="flex min-h-10 items-center rounded-control px-3 text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  onClick={closeProfileDropdown}
+                  to="/settings"
+                >
+                  Account settings
+                </Link>
+                <button
+                  aria-label="Log out (authentication is not configured)"
+                  className="flex min-h-10 w-full cursor-not-allowed items-center justify-between rounded-control px-3 text-left text-sm text-slate-400"
+                  disabled
+                  title="Authentication is not configured"
+                  type="button"
+                >
+                  <span>Log out</span>
+                  <span className="text-[11px]">Unavailable</span>
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </header>
+      {profileEditorOpen && (
+        <ProfileSettingsModal onClose={onCloseProfileEditor} />
+      )}
+    </>
   )
 }
 

@@ -4,7 +4,7 @@ import Card from './Card.jsx'
 function EmptyState({ icon: Icon, title, description }) {
   return (
     <Card className="flex min-h-[280px] flex-col items-center justify-center px-6 py-10 text-center sm:min-h-[320px]">
-      <span className="inline-flex size-14 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+      <span className="inline-flex size-14 items-center justify-center rounded-card border border-brand-100 bg-brand-50 text-brand-700">
         <Icon aria-hidden="true" size={25} strokeWidth={1.7} />
       </span>
       <Badge className="mt-5" variant="planned">
