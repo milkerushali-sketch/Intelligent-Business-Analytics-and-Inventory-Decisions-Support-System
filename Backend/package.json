@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
-    "check": "node --check src/server.js && node --check src/app.js && node --check src/config/env.js && node --check src/controllers/health.controller.js && node --check src/middleware/error-handler.js && node --check src/middleware/not-found.js && node --check src/middleware/rate-limit.js && node --check src/routes/health.routes.js"
+    "check": "node --check src/server.js && node --check src/app.js && node --check src/config/env.js && node --check src/config/database.js && node --check src/controllers/health.controller.js && node --check src/middleware/error-handler.js && node --check src/middleware/not-found.js && node --check src/middleware/rate-limit.js && node --check src/routes/health.routes.js && node --check src/scripts/migrate.js && node --check src/scripts/verify-schema.js",
+    "db:migrate": "node src/scripts/migrate.js",
+    "db:verify": "node src/scripts/verify-schema.js"
   },
   "private": true,
   "type": "module",
