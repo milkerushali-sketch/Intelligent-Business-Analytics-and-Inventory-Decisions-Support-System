@@ -1,0 +1,20 @@
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.js';
+import { errorHandler } from './middleware/error-handler.js';
+import { notFoundHandler } from './middleware/not-found.js';
+import { apiRateLimiter } from './middleware/rate-limit.js';
+import healthRouter from './routes/health.routes.js';
+
+const app = express();
+
+app.use(helmet());
+app.use(cors({ origin: env.frontendUrl }));
+app.use(express.json({ limit: '10kb' }));
+app.use('/api', apiRateLimiter);
+app.use('/api', healthRouter);
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export default app;
