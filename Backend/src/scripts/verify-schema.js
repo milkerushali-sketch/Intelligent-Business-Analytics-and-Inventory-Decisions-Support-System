@@ -49,6 +49,18 @@ async function verifySchema() {
     }
     console.log(`Required tables present: ${requiredTables.join(', ')}.`);
 
+    const notesColumn = await client.query(
+      `SELECT 1
+       FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'sales'
+         AND column_name = 'notes'`,
+    );
+    if (notesColumn.rowCount === 0) {
+      throw new Error('Missing sales.notes. Run npm run db:migrate first.');
+    }
+    console.log('Sales notes column present.');
+
     await client.query('BEGIN');
     const suffix = randomUUID();
     const business = await client.query(
@@ -129,11 +141,14 @@ async function verifySchema() {
     );
 
     const sale = await client.query(
-      `INSERT INTO sales (business_id, sale_reference, status)
-       VALUES ($1, $2, 'completed')
-       RETURNING id`,
-      [businessId, `sale-${suffix}`],
+      `INSERT INTO sales (business_id, sale_reference, status, notes)
+       VALUES ($1, $2, 'completed', $3)
+       RETURNING id, notes`,
+      [businessId, `sale-${suffix}`, 'Sales verification note'],
     );
+    if (sale.rows[0].notes !== 'Sales verification note') {
+      throw new Error('Sales notes were not persisted.');
+    }
     const saleId = sale.rows[0].id;
     const item = await client.query(
       `INSERT INTO sale_items

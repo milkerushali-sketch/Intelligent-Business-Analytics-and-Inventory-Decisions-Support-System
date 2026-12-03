@@ -8,6 +8,7 @@ import { apiRateLimiter } from './middleware/rate-limit.js';
 import alertRouter from './routes/alert.routes.js';
 import healthRouter from './routes/health.routes.js';
 import productRouter from './routes/product.routes.js';
+import salesRouter from './routes/sales.routes.js';
 import stockMovementRouter from './routes/stock-movement.routes.js';
 
 const app = express();
@@ -19,6 +20,7 @@ app.use('/api', apiRateLimiter);
 app.use('/api', healthRouter);
 app.use('/api/alerts', alertRouter);
 app.use('/api/products', productRouter);
+app.use('/api/sales', salesRouter);
 app.use('/api/stock-movements', stockMovementRouter);
 app.use(notFoundHandler);
 app.use(errorHandler);
