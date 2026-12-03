@@ -1,0 +1,71 @@
+# Business analytics API
+
+Every endpoint is scoped to an existing business with the required
+`business_id` query parameter. Date filters use calendar dates in
+`YYYY-MM-DD`; `end_date` is inclusive. Invalid IDs, dates, ranges, granularity,
+status filters, sort fields, and pagination values return HTTP 400 with a
+field-level `errors` object. List limits are capped at 100.
+
+## Endpoints
+
+### `GET /api/analytics/overview`
+
+Optional: `start_date`, `end_date`.
+
+Returns current inventory measures and sales measures for the requested
+period. Revenue and average transaction value include only `completed` sales.
+`sales_records` includes every status, so it is distinct from
+`completed_sales`.
+
+### `GET /api/analytics/sales-trends`
+
+Optional: `start_date`, `end_date`, `granularity=day|month` (default `day`).
+
+Returns periods with completed sales, revenue, and average transaction value.
+Periods without sales are omitted; an empty array means no matching completed
+sales were recorded.
+
+### `GET /api/analytics/top-products`
+
+Optional: `start_date`, `end_date`, `sort_by=revenue|quantity` (default
+`revenue`), `page` (default `1`), `limit` (default `20`).
+
+Returns all products for the business, including products with no completed
+sales in the selected period. `quantity_sold` and `sales_revenue` are
+aggregated from sale items joined to completed sales. No low-sales threshold
+is defined in the schema, so products are not assigned a fabricated
+low-activity status.
+
+### `GET /api/analytics/inventory`
+
+Optional: `status=ALL|NORMAL|LOW_STOCK|OUT_OF_STOCK` (default `ALL`),
+`page` (default `1`), `limit` (default `20`).
+
+Returns a current inventory summary and a paginated product list. Stock
+valuation fields are `inventory_purchase_cost_value` (current stock multiplied
+by current purchase price) and `inventory_potential_selling_value` (current
+stock multiplied by current selling price). The latter is not realized sales
+revenue. No product active/status column exists, so total product counts cover
+all product records.
+
+### `GET /api/analytics/stock-movements`
+
+Optional: `start_date`, `end_date`, `granularity=day|month` (default `day`),
+`page` (default `1`), `limit` (default `20`).
+
+Returns received/issued units and movement counts, time buckets, and
+product-level movement/replenishment counts. `OUT` movements include sales
+because successful sales use the existing stock-out movement workflow.
+
+## Calculation notes
+
+- Product status: stock `0` is `OUT_OF_STOCK`; stock above zero and at or below
+  reorder level is `LOW_STOCK`; all greater quantities are `NORMAL`.
+- Replenishment count includes zero-stock products once.
+- Sale-level revenue uses `sales.total_amount`, grouped/filtered by sale status.
+- Product revenue uses the historical `sale_items.line_total` and is limited
+  to completed sales.
+- Sales and movement trends use inclusive calendar-date filters and the
+  database timestamp's date boundaries.
+- PostgreSQL numeric columns are returned as decimal strings to preserve
+  monetary and fractional-quantity precision.
