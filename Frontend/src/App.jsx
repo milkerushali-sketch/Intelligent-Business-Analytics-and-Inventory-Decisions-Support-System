@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import MainLayout from './components/layout/MainLayout.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
+import InventoryPage from './pages/InventoryPage.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import { MODULE_PAGES } from './utils/navigation.js'
@@ -15,7 +16,11 @@ function App() {
           <Route
             key={page.path}
             path={`/${page.path}`}
-            element={<ModulePage page={page} />}
+            element={
+              page.path === 'inventory'
+                ? <InventoryPage page={page} />
+                : <ModulePage page={page} />
+            }
           />
         ))}
         <Route path="*" element={<NotFoundPage />} />
