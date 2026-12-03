@@ -5,8 +5,10 @@ import { env } from './config/env.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
+import alertRouter from './routes/alert.routes.js';
 import healthRouter from './routes/health.routes.js';
 import productRouter from './routes/product.routes.js';
+import stockMovementRouter from './routes/stock-movement.routes.js';
 
 const app = express();
 
@@ -15,7 +17,9 @@ app.use(cors({ origin: env.frontendUrl }));
 app.use(express.json({ limit: '10kb' }));
 app.use('/api', apiRateLimiter);
 app.use('/api', healthRouter);
+app.use('/api/alerts', alertRouter);
 app.use('/api/products', productRouter);
+app.use('/api/stock-movements', stockMovementRouter);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
