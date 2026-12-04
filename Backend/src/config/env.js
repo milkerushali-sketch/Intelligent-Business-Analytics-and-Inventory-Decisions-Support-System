@@ -11,4 +11,13 @@ export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   databaseUrl: process.env.DATABASE_URL ?? '',
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+  forecastPythonExecutable:
+    process.env.FORECAST_PYTHON_EXECUTABLE ?? 'python',
+  forecastArtifactsDirectory: process.env.FORECAST_ARTIFACTS_DIR ?? '',
+  forecastTrainingToken: process.env.FORECAST_TRAINING_TOKEN ?? '',
+  watsonxApiUrl: process.env.WATSONX_API_URL ?? '',
+  watsonxApiKey: process.env.WATSONX_API_KEY ?? '',
+  watsonxProjectId: process.env.WATSONX_PROJECT_ID ?? '',
+  watsonxModelId: process.env.WATSONX_MODEL_ID ?? '',
+  watsonxApiVersion: process.env.WATSONX_API_VERSION ?? '2024-05-31',
 };

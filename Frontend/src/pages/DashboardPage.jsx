@@ -345,18 +345,18 @@ function DashboardPage() {
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={salesTrends} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
-                <CartesianGrid stroke="#e8edf4" strokeDasharray="3 3" />
+                <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="period_start"
                   tickFormatter={(value) => formatPeriod(value, granularity)}
-                  tick={{ fill: '#64748b', fontSize: 12 }}
+                  tick={{ fill: 'var(--chart-axis)', fontSize: 12 }}
                   tickLine={false}
                   axisLine={false}
                   minTickGap={24}
                 />
                 <YAxis
                   tickFormatter={formatCurrency}
-                  tick={{ fill: '#64748b', fontSize: 12 }}
+                  tick={{ fill: 'var(--chart-axis)', fontSize: 12 }}
                   tickLine={false}
                   axisLine={false}
                   width={78}
@@ -364,14 +364,19 @@ function DashboardPage() {
                 <Tooltip
                   labelFormatter={(value) => formatPeriod(value, granularity)}
                   formatter={(value) => [formatCurrency(value), 'Revenue']}
+                  contentStyle={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--color-border)',
+                    color: 'var(--color-ink)',
+                  }}
                 />
                 <Line
                   type="monotone"
                   dataKey="revenue"
                   name="Revenue"
-                  stroke="#3659c9"
+                  stroke="var(--chart-primary)"
                   strokeWidth={2.5}
-                  dot={{ r: 3, fill: '#3659c9' }}
+                  dot={{ r: 3, fill: 'var(--chart-primary)' }}
                   activeDot={{ r: 5 }}
                 />
               </LineChart>
@@ -395,11 +400,11 @@ function DashboardPage() {
                 layout="vertical"
                 margin={{ top: 4, right: 16, bottom: 4, left: 8 }}
               >
-                <CartesianGrid stroke="#e8edf4" strokeDasharray="3 3" horizontal={false} />
+                <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" horizontal={false} />
                 <XAxis
                   type="number"
                   tickFormatter={formatCurrency}
-                  tick={{ fill: '#64748b', fontSize: 12 }}
+                  tick={{ fill: 'var(--chart-axis)', fontSize: 12 }}
                   tickLine={false}
                   axisLine={false}
                 />
@@ -407,12 +412,19 @@ function DashboardPage() {
                   type="category"
                   dataKey="product_name"
                   width={112}
-                  tick={{ fill: '#475569', fontSize: 12 }}
+                  tick={{ fill: 'var(--chart-axis-strong)', fontSize: 12 }}
                   tickLine={false}
                   axisLine={false}
                 />
-                <Tooltip formatter={(value) => [formatCurrency(value), 'Revenue']} />
-                <Bar dataKey="sales_revenue" name="Revenue" fill="#26a69a" radius={[0, 5, 5, 0]} />
+                <Tooltip
+                  formatter={(value) => [formatCurrency(value), 'Revenue']}
+                  contentStyle={{
+                    backgroundColor: 'var(--surface)',
+                    borderColor: 'var(--color-border)',
+                    color: 'var(--color-ink)',
+                  }}
+                />
+                <Bar dataKey="sales_revenue" name="Revenue" fill="var(--chart-secondary)" radius={[0, 5, 5, 0]} />
               </BarChart>
             </ResponsiveContainer>
           )}

@@ -2,8 +2,10 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import MainLayout from './components/layout/MainLayout.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import InventoryPage from './pages/InventoryPage.jsx'
+import ForecastingPage from './pages/ForecastingPage.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import SettingsPage from './pages/SettingsPage.jsx'
 import { MODULE_PAGES } from './utils/navigation.js'
 
 function App() {
@@ -19,7 +21,11 @@ function App() {
             element={
               page.path === 'inventory'
                 ? <InventoryPage page={page} />
-                : <ModulePage page={page} />
+                : page.path === 'forecasting'
+                  ? <ForecastingPage page={page} />
+                  : page.path === 'settings'
+                    ? <SettingsPage page={page} />
+                  : <ModulePage page={page} />
             }
           />
         ))}

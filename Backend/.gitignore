@@ -2,3 +2,8 @@
 node_modules/
 coverage/
 npm-debug.log*
+forecasting/.venv/
+forecasting/artifacts/
+forecasting/__pycache__/
+*.py[cod]
+docs/

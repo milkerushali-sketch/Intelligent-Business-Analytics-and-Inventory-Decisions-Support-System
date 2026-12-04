@@ -44,7 +44,7 @@ export const MODULE_PAGES = [
     path: 'forecasting',
     title: 'Demand Forecasting',
     description:
-      'A planned workspace for demand outlooks and inventory planning support.',
+      'Data-driven product demand forecasts, model evaluations, and inventory recommendations.',
     icon: TrendingUp,
   },
   {
@@ -58,7 +58,7 @@ export const MODULE_PAGES = [
     path: 'settings',
     title: 'Settings',
     description:
-      'Workspace preferences and account configuration will be organized here in a later stage.',
+      'Manage workspace appearance and local display preferences.',
     icon: Settings,
   },
 ]

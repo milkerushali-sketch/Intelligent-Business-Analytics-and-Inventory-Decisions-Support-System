@@ -10,6 +10,14 @@ server (`host:port`) and database name, then authenticate with a dedicated
 read-only PostgreSQL account. Prefer **Import** mode for the operational
 dataset unless the deployment has a specific DirectQuery requirement.
 
+For a local development database that needs example records, run
+`node src/scripts/seed-power-bi-demo.js` from the `Backend` directory. This
+creates a separate **Power BI Sample Business** with synthetic INR sales,
+inventory, product, supplier, and stock-movement records spanning the past
+year. It does not modify existing businesses, and rerunning it skips the
+already-loaded sample business. Filter the report to that business when
+exploring the data. Do not run this sample-data loader against production.
+
 The backend migrations add read-only reporting views in the current database
 schema. Migration `003_analytics_views.sql` adds the fact/snapshot views and
 `004_analytics_dimensions.sql` adds reporting dimensions:
