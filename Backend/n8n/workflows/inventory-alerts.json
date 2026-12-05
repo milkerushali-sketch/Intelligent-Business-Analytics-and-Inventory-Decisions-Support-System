@@ -1,0 +1,278 @@
+{
+  "name": "Inventory low and out-of-stock alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inventory-alerts",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "1fa39513-c725-47be-8ed4-9602d1f87fd3",
+      "name": "Receive inventory alert",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "4e42e0ed-e07f-4d4a-9c73-d9e64c22277d"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $json.body;\nconst allowedFields = new Set([\n  'event_id', 'business_id', 'product_id', 'product_name',\n  'current_stock', 'threshold', 'alert_type', 'triggered_at',\n]);\nconst decimalPattern = /^(?:0|[1-9]\\d{0,10})(?:\\.\\d{1,3})?$/;\nconst idPattern = /^[1-9]\\d{0,18}$/;\nconst toMilliUnits = (value) => {\n  const [whole, fraction = ''] = value.split('.');\n  return BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));\n};\nconst errors = [];\n\nif (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {\n  return { json: { valid: false, error: 'invalid_payload' } };\n}\nif (Object.keys(payload).some((field) => !allowedFields.has(field))) {\n  errors.push('unsupported_fields');\n}\nif (typeof payload.event_id !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(payload.event_id)) {\n  errors.push('invalid_event_id');\n}\nfor (const field of ['business_id', 'product_id']) {\n  if (typeof payload[field] !== 'string' || !idPattern.test(payload[field])\n    || BigInt(payload[field]) > 9223372036854775807n) {\n    errors.push(`invalid_${field}`);\n  }\n}\nif (typeof payload.product_name !== 'string' || !payload.product_name.trim()\n  || payload.product_name.length > 200) {\n  errors.push('invalid_product_name');\n}\nfor (const field of ['current_stock', 'threshold']) {\n  if (typeof payload[field] !== 'string' || !decimalPattern.test(payload[field])) {\n    errors.push(`invalid_${field}`);\n  }\n}\nif (!['LOW_STOCK', 'OUT_OF_STOCK'].includes(payload.alert_type)) {\n  errors.push('invalid_alert_type');\n}\nif (typeof payload.triggered_at !== 'string'\n  || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(payload.triggered_at)\n  || Number.isNaN(Date.parse(payload.triggered_at))) {\n  errors.push('invalid_triggered_at');\n}\nif (errors.length === 0) {\n  const stock = toMilliUnits(payload.current_stock);\n  const threshold = toMilliUnits(payload.threshold);\n  if (payload.alert_type === 'OUT_OF_STOCK' && stock !== 0n) errors.push('alert_stock_mismatch');\n  if (payload.alert_type === 'LOW_STOCK' && (stock <= 0n || stock > threshold)) {\n    errors.push('alert_stock_mismatch');\n  }\n}\nif (errors.length > 0) {\n  return { json: { valid: false, error: 'invalid_payload', details: errors } };\n}\n\nreturn {\n  json: {\n    valid: true,\n    payload: {\n      event_id: payload.event_id,\n      business_id: payload.business_id,\n      product_id: payload.product_id,\n      product_name: payload.product_name.trim(),\n      current_stock: payload.current_stock,\n      threshold: payload.threshold,\n      alert_type: payload.alert_type,\n      triggered_at: payload.triggered_at,\n    },\n  },\n};"
+      },
+      "id": "ef1d4b68-2a7f-4b9e-90b6-5136f55d7548",
+      "name": "Validate alert payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a67208b5-e60e-4e31-b0ea-18bfad38d9fb",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4982fdb4-e6e4-4fa9-9f4d-ce35f7ae74de",
+      "name": "Payload valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: 'invalid_payload', details: $json.details ?? [] } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "9b987038-0e22-4b84-9cb2-46e6bf394f3f",
+      "name": "Reject invalid payload",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $json.payload;\nconst state = $getWorkflowStaticData('global');\nconst events = state.inventoryAlertEventIds ?? {};\nconst duplicate = Object.hasOwn(events, payload.event_id);\n\nif (!duplicate) {\n  events[payload.event_id] = new Date().toISOString();\n  const eventIds = Object.keys(events);\n  for (const eventId of eventIds.slice(0, Math.max(0, eventIds.length - 5000))) {\n    delete events[eventId];\n  }\n  state.inventoryAlertEventIds = events;\n}\n\nreturn { json: { duplicate, payload } };"
+      },
+      "id": "bd0eb364-8ca1-46f2-bf4c-9a0264138886",
+      "name": "Deduplicate event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb9cda6c-756a-4b06-b7f2-4e9ec54d6ee8",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3af020c2-80f3-466d-a7a5-7db8cb4413c9",
+      "name": "Already processed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, status: 'duplicate', event_id: $json.payload.event_id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "d4a290df-802b-4e50-a5e4-aa2fb8400df2",
+      "name": "Acknowledge duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $json.payload;\nreturn {\n  json: {\n    status: 'inventory_alert_logged',\n    event_id: payload.event_id,\n    alert_type: payload.alert_type,\n    business_id: payload.business_id,\n    product_id: payload.product_id,\n    product_name: payload.product_name,\n    current_stock: payload.current_stock,\n    threshold: payload.threshold,\n    triggered_at: payload.triggered_at,\n  },\n};"
+      },
+      "id": "f1392e92-2f2c-4c8f-a227-66f358e674a0",
+      "name": "Record alert in execution log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, status: $json.status, event_id: $json.event_id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "7474e018-e32f-4d87-ae6b-7f78f6c6d6c1",
+      "name": "Acknowledge alert",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Receive inventory alert": {
+      "main": [
+        [
+          {
+            "node": "Validate alert payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate alert payload": {
+      "main": [
+        [
+          {
+            "node": "Payload valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload valid?": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate event": {
+      "main": [
+        [
+          {
+            "node": "Already processed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already processed?": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record alert in execution log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record alert in execution log": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "versionId": "03bb01de-43d8-4efb-890d-89ab9b45d631",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

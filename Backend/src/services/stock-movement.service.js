@@ -1,4 +1,8 @@
 import { pool } from '../config/database.js';
+import {
+  buildInventoryAlert,
+  dispatchInventoryAlert,
+} from './inventory-alert.service.js';
 
 const MOVEMENT_COLUMNS = `
   sm.id,
@@ -117,9 +121,9 @@ async function queryMovements(queryable, businessId, pagination, filters) {
 }
 
 export async function createStockMovement(businessId, input) {
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     const productResult = await client.query(
-      `SELECT stock_quantity
+      `SELECT id, name, stock_quantity, reorder_level
        FROM products
        WHERE business_id = $1 AND id = $2
        FOR UPDATE`,
@@ -170,13 +174,28 @@ export async function createStockMovement(businessId, input) {
     }
 
     return {
-      data: movement,
-      stock: {
-        previous_quantity: previousStock,
-        updated_quantity: updatedStock,
+      response: {
+        data: movement,
+        stock: {
+          previous_quantity: previousStock,
+          updated_quantity: updatedStock,
+        },
       },
+      alert: buildInventoryAlert({
+        businessId,
+        productId: product.id,
+        productName: product.name,
+        previousStock,
+        currentStock: updatedStock,
+        threshold: product.reorder_level,
+        eventId: `stock-movement-${movement.id}`,
+      }),
     };
   });
+
+  if (!result) return null;
+  if (result.alert) await dispatchInventoryAlert(result.alert);
+  return result.response;
 }
 
 export async function listStockMovements(businessId, pagination, filters) {

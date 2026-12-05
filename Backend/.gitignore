@@ -7,3 +7,9 @@ forecasting/artifacts/
 forecasting/__pycache__/
 *.py[cod]
 docs/
+# Ignore local n8n instance data and credentials; keep exported workflows tracked.
+n8n/.env
+n8n/.n8n/
+n8n/data/
+n8n/credentials/
+n8n/*credentials*.json

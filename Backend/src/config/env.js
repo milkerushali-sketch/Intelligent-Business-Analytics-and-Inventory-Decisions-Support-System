@@ -11,6 +11,8 @@ export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   databaseUrl: process.env.DATABASE_URL ?? '',
   frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+  inventoryAlertWebhookUrl: process.env.INVENTORY_ALERT_WEBHOOK_URL ?? '',
+  inventoryAlertWebhookToken: process.env.INVENTORY_ALERT_WEBHOOK_TOKEN ?? '',
   forecastPythonExecutable:
     process.env.FORECAST_PYTHON_EXECUTABLE ?? 'python',
   forecastArtifactsDirectory: process.env.FORECAST_ARTIFACTS_DIR ?? '',

@@ -1,4 +1,8 @@
 import { pool } from '../config/database.js';
+import {
+  buildInventoryAlert,
+  dispatchInventoryAlert,
+} from './inventory-alert.service.js';
 
 const PRODUCT_COLUMNS = `
   id,
@@ -161,7 +165,7 @@ export async function findProduct(businessId, productId) {
 }
 
 export async function createProduct(businessId, input) {
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     await assertReferences(
       client,
       businessId,
@@ -201,14 +205,29 @@ export async function createProduct(businessId, input) {
       );
     }
 
-    return getProduct(client, businessId, productId);
+    const product = await getProduct(client, businessId, productId);
+    return {
+      product,
+      alert: buildInventoryAlert({
+        businessId,
+        productId,
+        productName: product.name,
+        previousStock: null,
+        currentStock: product.stock_quantity,
+        threshold: product.reorder_level,
+        eventId: `product-${productId}-initial`,
+      }),
+    };
   });
+
+  if (result.alert) await dispatchInventoryAlert(result.alert);
+  return result.product;
 }
 
 export async function updateProduct(businessId, productId, input) {
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     const currentResult = await client.query(
-      `SELECT category_id, supplier_id
+      `SELECT category_id, supplier_id, name, stock_quantity, reorder_level
        FROM products
        WHERE business_id = $1 AND id = $2
        FOR UPDATE`,
@@ -245,8 +264,24 @@ export async function updateProduct(businessId, productId, input) {
       );
     }
 
-    return getProduct(client, businessId, productId);
+    const product = await getProduct(client, businessId, productId);
+    return {
+      product,
+      alert: buildInventoryAlert({
+        businessId,
+        productId,
+        productName: product.name,
+        previousStock: current.stock_quantity,
+        previousThreshold: current.reorder_level,
+        currentStock: product.stock_quantity,
+        threshold: product.reorder_level,
+      }),
+    };
   });
+
+  if (!result) return null;
+  if (result.alert) await dispatchInventoryAlert(result.alert);
+  return result.product;
 }
 
 export async function deleteProduct(businessId, productId) {

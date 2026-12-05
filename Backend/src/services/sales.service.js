@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { pool } from '../config/database.js';
+import {
+  buildInventoryAlert,
+  dispatchInventoryAlert,
+} from './inventory-alert.service.js';
 
 function toMilliUnits(value) {
   const [whole, fraction = ''] = String(value).split('.');
   return BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, '0'));
+}
+
+function fromMilliUnits(value) {
+  return `${value / 1000n}.${String(value % 1000n).padStart(3, '0')}`;
 }
 
 function compareIds(left, right) {
@@ -99,12 +107,25 @@ export class InsufficientSaleStockError extends Error {
 }
 
 export async function createSale(input) {
-  return withTransaction(async (client) => {
-    const productIds = input.items
+  const result = await withTransaction(async (client) => {
+    const quantitiesByProduct = new Map();
+    for (const item of input.items) {
+      const current = quantitiesByProduct.get(item.product_id) ?? 0n;
+      quantitiesByProduct.set(
+        item.product_id,
+        current + toMilliUnits(item.quantity),
+      );
+    }
+    const items = [...quantitiesByProduct.entries()]
+      .map(([product_id, quantity]) => ({
+        product_id,
+        quantity: fromMilliUnits(quantity),
+      }));
+    const productIds = items
       .map((item) => item.product_id)
       .sort(compareIds);
     const productsResult = await client.query(
-      `SELECT id, stock_quantity, selling_price
+      `SELECT id, name, stock_quantity, reorder_level, selling_price
        FROM products
        WHERE business_id = $1 AND id = ANY($2::bigint[])
        ORDER BY id
@@ -119,7 +140,7 @@ export async function createSale(input) {
       throw new SaleProductsNotFoundError(missingProductIds);
     }
 
-    for (const item of input.items) {
+    for (const item of items) {
       const product = productsById.get(item.product_id);
       const available = toMilliUnits(product.stock_quantity);
       const requested = toMilliUnits(item.quantity);
@@ -153,27 +174,55 @@ export async function createSale(input) {
       [
         input.businessId,
         saleId,
-        input.items.map((item) => item.product_id),
-        input.items.map((item) => item.quantity),
+        items.map((item) => item.product_id),
+        items.map((item) => item.quantity),
       ],
     );
 
-    await client.query(
+    const insertedMovements = await client.query(
       `INSERT INTO stock_movements
          (business_id, product_id, movement_type, quantity, reason, reference)
        SELECT $1, item.product_id, 'OUT', item.quantity, 'Sale transaction', $2
        FROM unnest($3::bigint[], $4::numeric[])
-         AS item(product_id, quantity)`,
+         AS item(product_id, quantity)
+       RETURNING id, product_id`,
       [
         input.businessId,
         saleReference,
-        input.items.map((item) => item.product_id),
-        input.items.map((item) => item.quantity),
+        items.map((item) => item.product_id),
+        items.map((item) => item.quantity),
       ],
     );
 
-    return findSale(client, input.businessId, saleId);
+    const itemsByProduct = new Map(
+      items.map((item) => [item.product_id, item]),
+    );
+    const alerts = insertedMovements.rows.flatMap((movement) => {
+      const product = productsById.get(String(movement.product_id));
+      const item = itemsByProduct.get(String(movement.product_id));
+      const currentStock = fromMilliUnits(
+        toMilliUnits(product.stock_quantity) - toMilliUnits(item.quantity),
+      );
+      const alert = buildInventoryAlert({
+        businessId: input.businessId,
+        productId: product.id,
+        productName: product.name,
+        previousStock: product.stock_quantity,
+        currentStock,
+        threshold: product.reorder_level,
+        eventId: `stock-movement-${movement.id}`,
+      });
+      return alert ? [alert] : [];
+    });
+
+    return {
+      sale: await findSale(client, input.businessId, saleId),
+      alerts,
+    };
   });
+
+  await Promise.all(result.alerts.map((alert) => dispatchInventoryAlert(alert)));
+  return result.sale;
 }
 
 export async function listSales(businessId, pagination, filters) {

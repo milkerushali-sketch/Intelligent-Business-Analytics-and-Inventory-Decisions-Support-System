@@ -1,0 +1,55 @@
+{
+  "name": "Inventory alert workflow errors",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a10d8d70-4e6d-40c1-bc8f-f0d37cc696f7",
+      "name": "Workflow Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const event = $input.first().json;\nconst execution = event.execution ?? {};\nconst error = execution.error ?? {};\nreturn [{\n  json: {\n    status: 'inventory_alert_workflow_error',\n    workflow_name: event.workflow?.name ?? 'unknown',\n    execution_id: execution.id ?? null,\n    error_type: typeof error.name === 'string' ? error.name : 'WorkflowError',\n    failed_at: new Date().toISOString(),\n  },\n}];"
+      },
+      "id": "cff2ba98-f370-426e-b68a-a8ec8b64e83d",
+      "name": "Record sanitized error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Workflow Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Record sanitized error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "versionId": "32b71e60-d932-4771-a940-5f25ec22ed85",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
