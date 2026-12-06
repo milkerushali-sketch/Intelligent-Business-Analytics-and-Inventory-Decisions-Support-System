@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { pool, closeDatabasePool } from '../config/database.js';
+import { env } from '../config/env.js';
+import app from '../app.js';
+
+async function verifyInventoryApi() {
+  if (!pool) {
+    throw new Error('DATABASE_URL is not configured.');
+  }
+
+  const client = await pool.connect();
+  const originalConnect = pool.connect;
+  const originalQuery = pool.query;
+  const originalWebhookUrl = env.inventoryAlertWebhookUrl;
+  const originalWebhookToken = env.inventoryAlertWebhookToken;
+  const fixtureName = `inventory-api-verification-${randomUUID()}`;
+  let server;
+  let transactionStarted = false;
+  let poolPatched = false;
+
+  try {
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const businessResult = await client.query(
+      'INSERT INTO businesses (name) VALUES ($1) RETURNING id',
+      [fixtureName],
+    );
+    const businessId = businessResult.rows[0].id;
+    const categoryResult = await client.query(
+      'INSERT INTO categories (business_id, name) VALUES ($1, $2) RETURNING id, name',
+      [businessId, `category-${fixtureName}`],
+    );
+    const category = categoryResult.rows[0];
+    const supplierResult = await client.query(
+      'INSERT INTO suppliers (business_id, name) VALUES ($1, $2) RETURNING id, name',
+      [businessId, `supplier-${fixtureName}`],
+    );
+    const supplier = supplierResult.rows[0];
+
+    env.inventoryAlertWebhookUrl = '';
+    env.inventoryAlertWebhookToken = '';
+
+    // Keep API transaction boundaries as savepoints inside this rollback-only test transaction.
+    const apiClient = {
+      async query(query, values) {
+        if (typeof query === 'string') {
+          const command = query.trim().toUpperCase();
+          if (command === 'BEGIN' || command.startsWith('BEGIN ISOLATION LEVEL')) {
+            return client.query('SAVEPOINT inventory_api_request');
+          }
+          if (command === 'COMMIT') {
+            return client.query('RELEASE SAVEPOINT inventory_api_request');
+          }
+          if (command === 'ROLLBACK') {
+            await client.query('ROLLBACK TO SAVEPOINT inventory_api_request');
+            return client.query('RELEASE SAVEPOINT inventory_api_request');
+          }
+        }
+        return client.query(query, values);
+      },
+      release() {},
+    };
+
+    pool.connect = async () => apiClient;
+    pool.query = (...args) => client.query(...args);
+    poolPatched = true;
+
+    server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+    async function request(method, path, body) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return { status: response.status, body: await response.json() };
+    }
+
+    const categories = await request(
+      'GET',
+      `/categories?business_id=${businessId}`,
+    );
+    assert.equal(categories.status, 200);
+    assert.deepEqual(categories.body.data, [category]);
+
+    const suppliers = await request(
+      'GET',
+      `/suppliers?business_id=${businessId}`,
+    );
+    assert.equal(suppliers.status, 200);
+    assert.deepEqual(suppliers.body.data, [supplier]);
+
+    const foreignScope = await request('GET', '/categories?business_id=32');
+    assert.equal(foreignScope.status, 200);
+    assert.ok(
+      foreignScope.body.data.every((item) => String(item.id) !== String(category.id)),
+    );
+
+    function productInput(sku, name) {
+      return {
+        business_id: businessId,
+        category_id: category.id,
+        supplier_id: supplier.id,
+        sku,
+        name,
+        purchase_price: '2.50',
+        selling_price: '5.00',
+        stock_quantity: '0',
+        reorder_level: '0',
+        unit_of_measure: 'each',
+      };
+    }
+
+    const productCreated = await request(
+      'POST',
+      '/products',
+      productInput(`api-${randomUUID()}`, 'API CRUD verification'),
+    );
+    assert.equal(productCreated.status, 201);
+    const crudProductId = productCreated.body.data.id;
+    assert.equal(productCreated.body.data.name, 'API CRUD verification');
+
+    const productUpdated = await request(
+      'PUT',
+      `/products/${crudProductId}?business_id=${businessId}`,
+      { name: 'API CRUD verification updated' },
+    );
+    assert.equal(productUpdated.status, 200);
+    assert.equal(productUpdated.body.data.name, 'API CRUD verification updated');
+
+    const productDeleted = await request(
+      'DELETE',
+      `/products/${crudProductId}?business_id=${businessId}`,
+    );
+    assert.equal(productDeleted.status, 200);
+    const deletedProduct = await request(
+      'GET',
+      `/products/${crudProductId}?business_id=${businessId}`,
+    );
+    assert.equal(deletedProduct.status, 404);
+
+    const movementProduct = await request(
+      'POST',
+      '/products',
+      productInput(`api-${randomUUID()}`, 'API movement verification'),
+    );
+    assert.equal(movementProduct.status, 201);
+    const movementProductId = movementProduct.body.data.id;
+
+    const stockIn = await request('POST', '/stock-movements', {
+      business_id: businessId,
+      product_id: movementProductId,
+      movement_type: 'IN',
+      quantity: '4.000',
+      reason: 'API verification stock-in',
+    });
+    assert.equal(stockIn.status, 201);
+    assert.equal(Number(stockIn.body.stock.updated_quantity), 4);
+
+    const stockOut = await request('POST', '/stock-movements', {
+      business_id: businessId,
+      product_id: movementProductId,
+      movement_type: 'OUT',
+      quantity: '4.000',
+      reason: 'API verification stock-out',
+    });
+    assert.equal(stockOut.status, 201);
+    assert.equal(Number(stockOut.body.stock.updated_quantity), 0);
+
+    const insufficientStock = await request('POST', '/stock-movements', {
+      business_id: businessId,
+      product_id: movementProductId,
+      movement_type: 'OUT',
+      quantity: '1',
+      reason: 'API verification insufficient-stock rejection',
+    });
+    assert.equal(insufficientStock.status, 409);
+
+    await client.query('ROLLBACK');
+    transactionStarted = false;
+    const fixtureCheck = await client.query(
+      'SELECT 1 FROM businesses WHERE name = $1',
+      [fixtureName],
+    );
+    assert.equal(fixtureCheck.rowCount, 0);
+
+    console.log(
+      'Inventory API verification passed: category/supplier lookups, product create/update/delete, stock-in/out, and insufficient-stock rejection.',
+    );
+    console.log('All fixture records were rolled back.');
+  } finally {
+    if (server?.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+
+    if (poolPatched) {
+      pool.connect = originalConnect;
+      pool.query = originalQuery;
+    }
+    env.inventoryAlertWebhookUrl = originalWebhookUrl;
+    env.inventoryAlertWebhookToken = originalWebhookToken;
+
+    try {
+      if (transactionStarted) {
+        await client.query('ROLLBACK');
+      }
+    } finally {
+      client.release();
+      await closeDatabasePool();
+    }
+  }
+}
+
+verifyInventoryApi().catch((error) => {
+  console.error(
+    'Inventory API verification failed:',
+    error.code === 'ERR_ASSERTION' ? error.stack : error.code ?? error.name,
+  );
+  process.exitCode = 1;
+});

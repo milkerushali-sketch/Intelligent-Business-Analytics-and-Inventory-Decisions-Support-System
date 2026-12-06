@@ -2,6 +2,20 @@ import api from './api.js'
 
 const PAGE_SIZE = 100
 
+export async function listCategories(businessId) {
+  const response = await api.get('/categories', {
+    params: { business_id: businessId },
+  })
+  return response.data.data
+}
+
+export async function listSuppliers(businessId) {
+  const response = await api.get('/suppliers', {
+    params: { business_id: businessId },
+  })
+  return response.data.data
+}
+
 export async function listAllProducts(businessId) {
   const firstPage = await api.get('/products', {
     params: { business_id: businessId, page: 1, limit: PAGE_SIZE },

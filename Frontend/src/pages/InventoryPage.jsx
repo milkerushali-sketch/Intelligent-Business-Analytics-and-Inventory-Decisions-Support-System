@@ -28,9 +28,11 @@ import {
   getAlertSummary,
   getApiErrorMessage,
   getProduct,
+  listCategories,
   listAlerts,
   listAllProducts,
   listStockMovements,
+  listSuppliers,
   updateProduct,
 } from '../services/inventoryApi.js'
 
@@ -218,7 +220,7 @@ const EMPTY_PRODUCT = {
   unit_of_measure: 'each',
 }
 
-function ProductForm({ product, onClose, onSave }) {
+function ProductForm({ product, businessId, onClose, onSave }) {
   const [form, setForm] = useState(() => product
     ? {
         ...EMPTY_PRODUCT,
@@ -229,7 +231,37 @@ function ProductForm({ product, onClose, onSave }) {
     : EMPTY_PRODUCT)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [categories, setCategories] = useState([])
+  const [suppliers, setSuppliers] = useState([])
+  const [lookupsLoading, setLookupsLoading] = useState(true)
+  const [lookupError, setLookupError] = useState('')
   const editing = Boolean(product)
+
+  useEffect(() => {
+    let active = true
+
+    async function loadLookups() {
+      setLookupsLoading(true)
+      setLookupError('')
+      try {
+        const [nextCategories, nextSuppliers] = await Promise.all([
+          listCategories(businessId),
+          listSuppliers(businessId),
+        ])
+        if (active) {
+          setCategories(nextCategories)
+          setSuppliers(nextSuppliers)
+        }
+      } catch (loadError) {
+        if (active) setLookupError(getApiErrorMessage(loadError))
+      } finally {
+        if (active) setLookupsLoading(false)
+      }
+    }
+
+    loadLookups()
+    return () => { active = false }
+  }, [businessId])
 
   function setField(event) {
     const { name, value } = event.target
@@ -314,11 +346,45 @@ function ProductForm({ product, onClose, onSave }) {
     <Modal onClose={onClose} title={editing ? 'Edit product' : 'Add product'} wide>
       <form className="space-y-4" onSubmit={submit}>
         {error && <Notice>{error}</Notice>}
+        {lookupError && <Notice>Could not load categories and suppliers: {lookupError}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
           {field('Product name', 'name', { required: true })}
           {field('SKU', 'sku', { required: true })}
-          {field('Category ID', 'category_id', { required: true })}
-          {field('Supplier ID (optional)', 'supplier_id')}
+          <label className="block text-sm font-medium text-slate-700" htmlFor="product-category_id">
+            Category<span className="text-rose-600"> *</span>
+            <select
+              className={inputClass}
+              disabled={lookupsLoading || categories.length === 0}
+              id="product-category_id"
+              name="category_id"
+              onChange={setField}
+              required
+              value={form.category_id}
+            >
+              <option value="">
+                {lookupsLoading ? 'Loading categories…' : categories.length ? 'Select a category' : 'No categories available'}
+              </option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>{category.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-sm font-medium text-slate-700" htmlFor="product-supplier_id">
+            Supplier (optional)
+            <select
+              className={inputClass}
+              disabled={lookupsLoading}
+              id="product-supplier_id"
+              name="supplier_id"
+              onChange={setField}
+              value={form.supplier_id}
+            >
+              <option value="">No supplier</option>
+              {suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+              ))}
+            </select>
+          </label>
           {field('Purchase price', 'purchase_price', { type: 'number', min: '0', step: '0.01', required: true })}
           {field('Selling price', 'selling_price', { type: 'number', min: '0', step: '0.01', required: true })}
           {field('Reorder level', 'reorder_level', { type: 'number', min: '0', step: '0.001', required: true })}
@@ -326,12 +392,12 @@ function ProductForm({ product, onClose, onSave }) {
           {!editing && field('Initial stock', 'stock_quantity', { type: 'number', min: '0', step: '0.001', required: true })}
         </div>
         <p className="rounded-control bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-500">
-          Category and supplier lookup endpoints are not available. Enter IDs that already exist in this business.
+          Select categories and suppliers from this business.
           {editing && ' Stock levels can only be changed through Stock In / Stock Out.'}
         </p>
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose} variant="secondary">Cancel</Button>
-          <Button disabled={submitting} type="submit">
+          <Button disabled={submitting || lookupsLoading || Boolean(lookupError) || categories.length === 0} type="submit">
             {submitting && <LoaderCircle aria-hidden="true" className="animate-spin" size={16} />}
             {editing ? 'Save changes' : 'Create product'}
           </Button>
@@ -1077,6 +1143,7 @@ function InventoryPage({ page: pageInfo }) {
 
       {productModal && (
         <ProductForm
+          businessId={BUSINESS_ID}
           onClose={() => setProductModal(null)}
           onSave={saveProduct}
           product={productModal.mode === 'edit' ? productModal.product : null}

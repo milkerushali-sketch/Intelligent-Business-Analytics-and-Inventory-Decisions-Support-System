@@ -1,12 +1,20 @@
 .env
+.env.*
+!.env.example
 node_modules/
 coverage/
+*.log
 npm-debug.log*
 forecasting/.venv/
 forecasting/artifacts/
 forecasting/__pycache__/
+forecasting/.pytest_cache/
+forecasting/.mypy_cache/
+forecasting/.ruff_cache/
 *.py[cod]
 docs/
+**/.DS_Store
+**/Thumbs.db
 # Ignore local n8n instance data and credentials; keep exported workflows tracked.
 n8n/.env
 n8n/.n8n/
