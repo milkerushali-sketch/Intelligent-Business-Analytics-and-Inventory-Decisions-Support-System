@@ -189,9 +189,11 @@ export async function getTopProducts(
        WHERE p.business_id = $1
        ORDER BY
          CASE WHEN $${sortByPosition} = 'quantity' THEN COALESCE(ps.quantity_sold, 0) END DESC NULLS LAST,
+         CASE WHEN $${sortByPosition} = 'fast_moving' THEN COALESCE(ps.quantity_sold, 0) END DESC NULLS LAST,
+         CASE WHEN $${sortByPosition} = 'slow_moving' THEN COALESCE(ps.quantity_sold, 0) END ASC NULLS LAST,
          CASE WHEN $${sortByPosition} = 'revenue' THEN COALESCE(ps.sales_revenue, 0) END DESC NULLS LAST,
-         COALESCE(ps.sales_revenue, 0) DESC,
-         COALESCE(ps.quantity_sold, 0) DESC,
+         CASE WHEN $${sortByPosition} != 'slow_moving' THEN COALESCE(ps.sales_revenue, 0) END DESC,
+         CASE WHEN $${sortByPosition} != 'slow_moving' THEN COALESCE(ps.quantity_sold, 0) END DESC,
          p.id ASC
        LIMIT $${limitPosition} OFFSET $${offsetPosition}`,
       [
@@ -211,6 +213,9 @@ export async function getTopProducts(
     data: products.rows,
     pagination: toPagination(pagination, total),
     sort_by: filters.sortBy,
+    ranking_basis: ['fast_moving', 'slow_moving'].includes(filters.sortBy)
+      ? 'completed_sale_units'
+      : undefined,
     period: {
       start_date: filters.startDate ?? null,
       end_date: filters.endDate ?? null,

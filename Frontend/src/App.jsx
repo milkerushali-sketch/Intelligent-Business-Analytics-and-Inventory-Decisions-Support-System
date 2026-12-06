@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import MainLayout from './components/layout/MainLayout.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import InventoryPage from './pages/InventoryPage.jsx'
+import SalesPage from './pages/SalesPage.jsx'
 import ForecastingPage from './pages/ForecastingPage.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
@@ -21,6 +22,8 @@ function App() {
             element={
               page.path === 'inventory'
                 ? <InventoryPage page={page} />
+                : page.path === 'sales'
+                  ? <SalesPage page={page} />
                 : page.path === 'forecasting'
                   ? <ForecastingPage page={page} />
                   : page.path === 'settings'

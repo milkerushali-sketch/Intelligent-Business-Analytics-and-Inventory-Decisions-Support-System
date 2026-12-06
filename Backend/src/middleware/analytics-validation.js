@@ -102,8 +102,8 @@ function validate(req, res, next, options = {}) {
   let sortBy;
   if (options.sortBy) {
     sortBy = req.query.sort_by ?? 'revenue';
-    if (!['revenue', 'quantity'].includes(sortBy)) {
-      errors.sort_by = 'Must be revenue or quantity.';
+    if (!['revenue', 'quantity', 'fast_moving', 'slow_moving'].includes(sortBy)) {
+      errors.sort_by = 'Must be revenue, quantity, fast_moving, or slow_moving.';
     }
   }
 

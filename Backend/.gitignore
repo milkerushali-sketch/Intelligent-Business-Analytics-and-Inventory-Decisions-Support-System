@@ -12,7 +12,6 @@ forecasting/.pytest_cache/
 forecasting/.mypy_cache/
 forecasting/.ruff_cache/
 *.py[cod]
-docs/
 **/.DS_Store
 **/Thumbs.db
 # Ignore local n8n instance data and credentials; keep exported workflows tracked.

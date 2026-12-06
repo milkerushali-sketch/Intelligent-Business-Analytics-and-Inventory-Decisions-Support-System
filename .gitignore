@@ -1,0 +1,58 @@
+# Environment and local credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*service_account*.json
+*credentials*.json
+**/credentials/
+**/secrets/
+
+# Dependencies, builds, and test output
+node_modules/
+dist/
+build/
+coverage/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+*.swp
+*.sw?
+*.bak
+*~
+
+# Local Python environments and generated caches
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.py[cod]
+
+# Generated datasets and model artifacts
+**/generated-data/
+**/generated_datasets/
+**/model-artifacts/
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.pth
+
+# Local database files and dumps
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+*.sql.gz

@@ -27,14 +27,19 @@ sales were recorded.
 
 ### `GET /api/analytics/top-products`
 
-Optional: `start_date`, `end_date`, `sort_by=revenue|quantity` (default
-`revenue`), `page` (default `1`), `limit` (default `20`).
+Optional: `start_date`, `end_date`,
+`sort_by=revenue|quantity|fast_moving|slow_moving` (default `revenue`),
+`page` (default `1`), `limit` (default `20`).
 
-Returns all products for the business, including products with no completed
-sales in the selected period. `quantity_sold` and `sales_revenue` are
-aggregated from sale items joined to completed sales. No low-sales threshold
-is defined in the schema, so products are not assigned a fabricated
-low-activity status.
+Returns the business's products across paginated results, including products
+with no completed sales in the selected period. `quantity_sold` and
+`sales_revenue` are aggregated from sale items joined to completed sales. No
+low-sales threshold is defined in the schema, so fast/slow results are relative rankings, not
+threshold-based activity statuses. `fast_moving` ranks by the most recorded
+completed-sale units; `slow_moving` ranks by the fewest. Both use the selected
+date range, include products without recorded sales, and return
+`ranking_basis: "completed_sale_units"`. Because the schema has no sales
+coverage marker, an unrecorded sale cannot be distinguished from zero demand.
 
 ### `GET /api/analytics/inventory`
 
