@@ -7,6 +7,7 @@ coverage/
 npm-debug.log*
 forecasting/.venv/
 forecasting/artifacts/
+forecasting/generated-data/
 forecasting/__pycache__/
 forecasting/.pytest_cache/
 forecasting/.mypy_cache/

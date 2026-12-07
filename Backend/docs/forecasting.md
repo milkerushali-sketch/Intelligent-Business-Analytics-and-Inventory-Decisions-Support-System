@@ -8,6 +8,39 @@ created by the forecasting module.
 
 ## Data readiness and preprocessing
 
+- To export the current project records into local, reproducible ML-preparation
+  files, run `node forecasting/prepare_dataset.js` from the `Backend`
+  directory. The read-only extraction writes `forecasting/generated-data/`
+  with observed daily and weekly demand features, a current inventory/pricing
+  snapshot, raw stock movements, and a data-quality report. It retains
+  `business_id` on every record and uses `(business_id, product_id)` for
+  product grouping.
+- Demand includes completed sales only. Sale items are summed per product and
+  UTC calendar date; pending, cancelled, and refunded sales are excluded.
+  Product-date rows with no recorded completed sale are omitted, not filled
+  with zero. The quality report counts gaps between observed sale dates but
+  does not classify them as zero demand.
+- Lag-1, lag-7, and rolling seven-calendar-day features use prior dates only.
+  A feature remains blank if the corresponding earlier date is not observed;
+  no missing demand is imputed. `features_complete` identifies rows with all
+  three daily demand-history features. The weekly dataset similarly includes
+  prior-week, prior-four-week, and trailing-four-week features only where those
+  calendar periods have observations.
+- Current stock, reorder level, and current purchase/selling prices are
+  exported separately from historical demand. They are point-in-time
+  attributes, not historical values, and must not be joined into past training
+  rows as if they were known at that date. Historical sale-item price/revenue
+  remains tied to actual completed-sale rows.
+- Stock movements are exported separately. `OUT` movements can include sales,
+  so they must not be added to sale-item demand.
+- The generated directory is ignored by Git. The exporter does not train a
+  model or alter the existing forecast API. It uses the backend's existing
+  `DATABASE_URL` and PostgreSQL driver; it does not print or store credentials.
+- This prepared export does not feed the existing forecast training endpoint.
+  That endpoint's Python history normalizer currently fills gaps with zero;
+  use it only after confirming complete sales-record coverage or revising that
+  assumption in a separately authorized forecasting change.
+
 - Rows are aggregated by product and calendar date. Duplicate transactions on
   the same date are summed.
 - The daily series spans the first completed sale through the database's
