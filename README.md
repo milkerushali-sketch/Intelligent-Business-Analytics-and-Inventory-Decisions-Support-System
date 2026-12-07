@@ -43,6 +43,37 @@ Authentication, role-based access control, and business account management.
 |GET   | "/api/analytics/sales"       | Retrieve sales analytics |
 |POST  | "/api/forecast/demand"       | Generate demand forecasts|
 ```
+## Authentication
+
+The backend uses PostgreSQL-backed sessions with HttpOnly cookies. Cookies use
+SameSite=Lax and are Secure in production. The frontend fetches and sends CSRF
+tokens automatically for requests that change data.
+
+### Authentication endpoints
+```
+| Method | Endpoint              | Description                                         |
+| ------ | --------------------- | --------------------------------------------------- |
+| GET    | `/api/auth/csrf`      | Start or refresh a CSRF-protected session           |
+| POST   | `/api/auth/register`  | Register a user and create a new business workspace |
+| POST   | `/api/auth/login`     | Authenticate and start a session                    |
+| GET    | `/api/auth/me`        | Return the signed-in user and authorized workspaces |
+| POST   | `/api/auth/logout`    | Invalidate the current session                      |
+```
+
+Registration requires a valid email address, a password between 12 and 72
+UTF-8 bytes, and a business name between 1 and 200 characters. It creates a
+new workspace and assigns its registrant as the owner. It does not grant access
+to an existing business; existing businesses require trusted administrator
+onboarding and an active membership.
+
+Login failures use a generic response and are rate-limited to five failed
+attempts per 15 minutes. Registration is limited to five attempts per hour.
+Sessions expire after eight hours of inactivity; signing out invalidates the
+server-side session.
+
+In production, configure `SESSION_SECRET` in the backend environment with a
+random value of at least 32 bytes. Keep it private and never place it in
+frontend configuration or commit it to source control.
 
 ## System Architecture
 ```
@@ -67,7 +98,8 @@ Authentication, role-based access control, and business account management.
 ```
 
 ## Project Workflow
-```
+
+```mermaid
 flowchart TD
     A([Start]) --> B[User Login / Registration]
     B --> C{Authentication Valid?}
