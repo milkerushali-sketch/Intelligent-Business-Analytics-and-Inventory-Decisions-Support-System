@@ -28,16 +28,6 @@ export async function getProductForecast(
   return response.data.data
 }
 
-export async function getForecastRecommendations(
-  businessId,
-  horizonDays,
-) {
-  const response = await api.get('/forecast/recommendations', {
-    params: scopeParams(businessId, horizonDays),
-  })
-  return response.data.data
-}
-
 export async function getForecastModelPerformance(businessId) {
   const response = await api.get('/forecast/model-performance', {
     params: { business_id: businessId },

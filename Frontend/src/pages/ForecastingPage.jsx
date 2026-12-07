@@ -4,7 +4,6 @@ import {
   Bot,
   Boxes,
   ChartNoAxesCombined,
-  CircleAlert,
   PackageCheck,
 } from 'lucide-react'
 import {
@@ -22,7 +21,6 @@ import PageHeader from '../components/common/PageHeader.jsx'
 import {
   getForecastModelPerformance,
   getForecastOverview,
-  getForecastRecommendations,
   getProductForecast,
 } from '../services/forecastApi.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
@@ -78,15 +76,12 @@ function ForecastingPage({ page }) {
   const configured = Boolean(API_BASE_URL && BUSINESS_ID_PATTERN.test(BUSINESS_ID))
   const [overview, setOverview] = useState(null)
   const [performance, setPerformance] = useState(null)
-  const [recommendations, setRecommendations] = useState(null)
   const [forecast, setForecast] = useState(null)
   const [horizon, setHorizon] = useState(7)
   const [productId, setProductId] = useState('')
   const [loading, setLoading] = useState(configured)
-  const [recommendationsLoading, setRecommendationsLoading] = useState(configured)
   const [forecastLoading, setForecastLoading] = useState(false)
   const [error, setError] = useState('')
-  const [recommendationsError, setRecommendationsError] = useState('')
   const [forecastError, setForecastError] = useState('')
 
   useEffect(() => {
@@ -114,24 +109,6 @@ function ForecastingPage({ page }) {
 
     return () => { active = false }
   }, [configured])
-
-  useEffect(() => {
-    let active = true
-    if (!configured) return () => { active = false }
-
-    getForecastRecommendations(BUSINESS_ID, horizon)
-      .then((data) => {
-        if (active) setRecommendations(data)
-      })
-      .catch((requestError) => {
-        if (active) setRecommendationsError(getApiErrorMessage(requestError))
-      })
-      .finally(() => {
-        if (active) setRecommendationsLoading(false)
-      })
-
-    return () => { active = false }
-  }, [configured, horizon])
 
   useEffect(() => {
     let active = true
@@ -203,8 +180,6 @@ function ForecastingPage({ page }) {
               className="mt-1 block w-full min-w-36 rounded-control border border-border bg-white px-3 py-2 text-sm text-slate-800"
               value={horizon}
               onChange={(event) => {
-                setRecommendationsLoading(true)
-                setRecommendationsError('')
                 setForecastLoading(Boolean(productId))
                 setForecast(null)
                 setForecastError('')
@@ -241,9 +216,7 @@ function ForecastingPage({ page }) {
             icon={AlertTriangle}
             label="Requiring attention"
             tone="amber"
-            value={recommendationsLoading
-              ? '…'
-              : (recommendations?.summary.products_requiring_attention ?? '—')}
+            value="Unavailable"
           />
         </div>
 
@@ -454,77 +427,12 @@ function ForecastingPage({ page }) {
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-900">Inventory recommendations</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Attention is rule-based: current or projected stock at/below the existing reorder level.
+            Recommendations remain disabled until authenticated business-membership checks are available.
           </p>
         </div>
-        {recommendationsError && (
-          <p className="mb-4 rounded-control border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
-            {recommendationsError}
-          </p>
-        )}
-        {recommendationsLoading ? (
-          <p className="text-sm text-slate-500">Loading inventory recommendations…</p>
-        ) : recommendations?.products.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-border text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-3 py-3 font-medium">Product</th>
-                  <th className="px-3 py-3 font-medium">Current stock</th>
-                  <th className="px-3 py-3 font-medium">Reorder level</th>
-                  <th className="px-3 py-3 font-medium">Forecast demand</th>
-                  <th className="px-3 py-3 font-medium">Projected stock</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {recommendations.products.map((item) => (
-                  <tr key={item.product_id}>
-                    <td className="px-3 py-3">
-                      <p className="font-medium text-slate-900">{item.product_name}</p>
-                      <p className="mt-0.5 text-xs text-slate-500">{item.sku}</p>
-                    </td>
-                    <td className="px-3 py-3 tabular-nums">{formatUnits(item.current_stock)}</td>
-                    <td className="px-3 py-3 tabular-nums">{formatUnits(item.reorder_level)}</td>
-                    <td className="px-3 py-3 tabular-nums">{formatUnits(item.predicted_demand)}</td>
-                    <td className="px-3 py-3 tabular-nums">{formatUnits(item.projected_stock_after_horizon)}</td>
-                    <td className="px-3 py-3">
-                      <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
-                        item.status === 'ATTENTION'
-                          ? 'bg-amber-50 text-amber-800'
-                          : item.status === 'MONITOR'
-                            ? 'bg-accent-50 text-accent-700'
-                            : 'bg-slate-100 text-slate-600'
-                      }`}>
-                        {item.status.replaceAll('_', ' ')}
-                      </span>
-                      {item.reasons?.length > 0 && (
-                        <p className="mt-1 max-w-xs text-xs text-slate-500">
-                          {item.reasons.join(' ')}
-                        </p>
-                      )}
-                      {item.warnings?.map((warning) => (
-                        <p key={warning} className="mt-1 max-w-xs text-xs text-amber-700">
-                          {warning}
-                        </p>
-                      ))}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="flex min-h-36 items-center justify-center gap-3 rounded-control border border-dashed border-border px-6 text-center text-sm text-slate-500">
-            <CircleAlert aria-hidden="true" size={18} />
-            No product recommendation records are available.
-          </div>
-        )}
-        {recommendations?.limitations?.map((limitation) => (
-          <p key={limitation} className="mt-3 text-xs leading-5 text-slate-500">
-            {limitation}
-          </p>
-        ))}
+        <p className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
+          Sales history has unverified gaps and no model was trained, so forecast demand and order quantities are unavailable.
+        </p>
       </Card>
     </div>
   )

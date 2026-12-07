@@ -187,8 +187,10 @@ async function loadBusinessData(
          p.id AS product_id,
          p.name AS product_name,
          p.sku,
+         p.purchase_price,
          p.stock_quantity AS current_stock,
          p.reorder_level,
+         p.unit_of_measure,
          c.name AS category_name,
          s.name AS supplier_name
        FROM products p
@@ -219,6 +221,7 @@ async function loadBusinessData(
     products: productsResult.rows.map((row) => ({
       ...row,
       product_id: String(row.product_id),
+      purchase_price: Number(row.purchase_price),
       current_stock: Number(row.current_stock),
       reorder_level: Number(row.reorder_level),
     })),
@@ -312,6 +315,77 @@ function historyEligibility(stats) {
     );
   }
   return reasons;
+}
+
+export function classifyInventoryRecommendation(product, forecast) {
+  const currentStock = Number(product.current_stock);
+  const reorderLevel = Number(product.reorder_level);
+  if (
+    !Number.isFinite(currentStock)
+    || currentStock < 0
+    || !Number.isFinite(reorderLevel)
+    || reorderLevel < 0
+  ) {
+    return {
+      recommendation_category: 'Insufficient Historical Data',
+      reason: 'Valid current stock and reorder-level values are unavailable.',
+      predicted_demand: null,
+      projected_stock_after_horizon: null,
+      reorder_point: null,
+      recommended_quantity: null,
+    };
+  }
+
+  const predictedDemand = forecast?.status === 'ready'
+    && Number.isFinite(forecast.forecast_total)
+    && forecast.forecast_total >= 0
+    ? forecast.forecast_total
+    : null;
+  const projectedStock = predictedDemand === null
+    ? null
+    : Number((currentStock - predictedDemand).toFixed(3));
+
+  if (currentStock <= reorderLevel) {
+    return {
+      recommendation_category: 'Reorder Stock',
+      reason: 'Current on-hand stock is at or below the configured reorder level.',
+      predicted_demand: predictedDemand,
+      projected_stock_after_horizon: projectedStock,
+      reorder_point: null,
+      recommended_quantity: null,
+    };
+  }
+
+  if (predictedDemand === null) {
+    return {
+      recommendation_category: 'Insufficient Historical Data',
+      reason: 'No validated demand forecast is available; future demand is not estimated.',
+      predicted_demand: null,
+      projected_stock_after_horizon: null,
+      reorder_point: null,
+      recommended_quantity: null,
+    };
+  }
+
+  if (projectedStock <= reorderLevel) {
+    return {
+      recommendation_category: 'Monitor Stock',
+      reason: 'Forecast demand is expected to bring stock to or below the configured reorder level during the selected horizon.',
+      predicted_demand: predictedDemand,
+      projected_stock_after_horizon: projectedStock,
+      reorder_point: null,
+      recommended_quantity: null,
+    };
+  }
+
+  return {
+    recommendation_category: 'Stock Sufficient',
+    reason: 'Projected stock remains above the configured reorder level for the selected horizon.',
+    predicted_demand: predictedDemand,
+    projected_stock_after_horizon: projectedStock,
+    reorder_point: null,
+    recommended_quantity: null,
+  };
 }
 
 function zeroFilledHistory(records, asOfDate, maximumDays = 90) {
@@ -600,10 +674,45 @@ export async function getForecastRecommendations(
 
   const products = withMetadata.map(({ product, historyStats, metadata }) => {
     const forecast = forecastById.get(product.product_id);
-    if (forecast?.status === 'ready') {
-      const projectedStock = product.current_stock - forecast.forecast_total;
+    const classification = classifyInventoryRecommendation(product, forecast);
+    const commonFields = {
+      product_id: product.product_id,
+      product_name: product.product_name,
+      sku: product.sku,
+      current_stock: product.current_stock,
+      available_stock: null,
+      reorder_level: product.reorder_level,
+      purchase_cost_per_unit: product.purchase_price,
+      unit_of_measure: product.unit_of_measure,
+      supplier_name: product.supplier_name,
+      supplier_lead_time_days: null,
+      safety_stock: null,
+      horizon_days: horizonDays,
+      predicted_demand: classification.predicted_demand,
+      forecasted_demand: classification.predicted_demand,
+      projected_stock_after_horizon:
+        classification.projected_stock_after_horizon,
+      reorder_point: null,
+      recommended_quantity: null,
+      recommended_order_quantity: null,
+      order_quantity_available: false,
+      recommendation_category: classification.recommendation_category,
+      reason: classification.reason,
+      history: historyStats,
+      data_limitations: [
+        'Available stock cannot be calculated because reserved and unavailable quantities are not stored; current_stock is on-hand stock.',
+        'Supplier lead time and safety stock are not available, so a calculated reorder point and order quantity are omitted.',
+        'No business-defined overstock threshold is configured; overstock risk is not classified.',
+        'The schema does not attest that dates without sale rows are complete zero-demand periods.',
+      ],
+    };
+    if (
+      forecast?.status === 'ready'
+      && classification.predicted_demand !== null
+    ) {
       const currentlyAtReorder = product.current_stock <= product.reorder_level;
-      const projectedAtReorder = projectedStock <= product.reorder_level;
+      const projectedAtReorder =
+        classification.projected_stock_after_horizon <= product.reorder_level;
       const reasons = [];
       if (currentlyAtReorder) reasons.push('Current stock is at or below the reorder level.');
       if (!currentlyAtReorder && projectedAtReorder) {
@@ -613,20 +722,11 @@ export async function getForecastRecommendations(
         ? ['New completed sales exist after the model training date.']
         : [];
       return {
-        product_id: product.product_id,
-        product_name: product.product_name,
-        sku: product.sku,
-        current_stock: product.current_stock,
-        reorder_level: product.reorder_level,
-        horizon_days: horizonDays,
-        predicted_demand: forecast.forecast_total,
-        projected_stock_after_horizon: Number(projectedStock.toFixed(3)),
+        ...commonFields,
         status: reasons.length ? 'ATTENTION' : 'MONITOR',
         reasons,
-        reorder_point: null,
-        recommended_order_quantity: null,
-        order_quantity_available: false,
         model_stale: forecast.stale_model,
+        model_status: 'trained',
         warnings,
         model_performance: forecast.model?.selected_test_metrics ?? null,
       };
@@ -647,12 +747,15 @@ export async function getForecastRecommendations(
     } else if (readiness.readiness === 'sufficient_history') {
       reasons.unshift('No demand forecast is available until a model has been trained.');
     }
+    const dataLimitations = [...commonFields.data_limitations];
+    if (classification.predicted_demand === null) {
+      dataLimitations.push(
+        'No validated forecast is available; forecast demand and projected stock are omitted.',
+      );
+    }
     return {
-      product_id: product.product_id,
-      product_name: product.product_name,
-      sku: product.sku,
-      current_stock: product.current_stock,
-      reorder_level: product.reorder_level,
+      ...commonFields,
+      data_limitations: dataLimitations,
       status: currentlyAtReorder
         ? 'ATTENTION'
         : readiness.readiness === 'insufficient_history'
@@ -661,11 +764,7 @@ export async function getForecastRecommendations(
             ? 'MODEL_UNAVAILABLE'
             : 'MODEL_NOT_TRAINED',
       reasons,
-      predicted_demand: null,
-      projected_stock_after_horizon: null,
-      reorder_point: null,
-      recommended_order_quantity: null,
-      order_quantity_available: false,
+      model_status: forecast?.status ?? readiness.model_status,
     };
   });
 
@@ -680,10 +779,18 @@ export async function getForecastRecommendations(
       products_with_forecasts: products.filter(
         (product) => product.predicted_demand !== null,
       ).length,
+      recommendation_categories: products.reduce((counts, product) => {
+        counts[product.recommendation_category] =
+          (counts[product.recommendation_category] ?? 0) + 1;
+        return counts;
+      }, {}),
+      overstock_risk_assessed: false,
     },
     limitations: [
+      'Available stock cannot be calculated because reserved and unavailable quantities are not stored; current_stock is on-hand stock.',
       'The schema does not provide supplier lead time or safety stock; reorder points and order quantities are not calculated.',
-      'Recommendations are based on the configured reorder level and the selected forecast horizon only.',
+      'No business-defined overstock threshold is configured; overstock risk is not classified.',
+      'Recommendations use the configured reorder level and a validated model forecast when available. Missing or unverified sales periods are not treated as zero demand.',
     ],
     products,
   };

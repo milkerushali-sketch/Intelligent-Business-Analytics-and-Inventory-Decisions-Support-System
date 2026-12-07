@@ -126,23 +126,41 @@ surfaced as a forecasting-service error.
 
 ## API contract
 
-Every read endpoint requires a positive `business_id`. Product forecasts and recommendations accept `horizon_days=7`, `14`, or `30`
-(default 7).
+Forecast read endpoints require a positive `business_id`; product forecasts
+accept `horizon_days=7`, `14`, or `30` (default 7). Business scoping is not
+authentication or authorization.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | GET | `/api/forecast/overview` | Data readiness and per-product training status |
 | GET | `/api/forecast/products/:id` | Actual daily history, forecast, and test metrics |
-| GET | `/api/forecast/recommendations` | Rule-based inventory attention using actual stock and forecasts |
+| GET | `/api/forecast/recommendations` | Not registered; requires authentication and business-membership authorization first |
 | GET | `/api/forecast/model-performance` | Persisted validation and test MAE/RMSE |
 | POST | `/api/forecast/train` | Protected, explicit model training |
 
-Recommendation status is `ATTENTION` when current stock or projected
-post-horizon stock is at or below the existing `reorder_level`; otherwise it
-is `MONITOR`. A current-stock alert remains visible even when forecasting
-history or a trained model is unavailable. This is a rule-based decision,
-distinct from the numerical ML forecast. Order quantity and reorder point
-remain unavailable until the schema provides lead time and safety stock.
+The internal recommendation calculation uses current on-hand stock and the
+configured `reorder_level`. It classifies products as `Reorder Stock` when
+current stock is at or below that level, `Monitor Stock` when an available
+forecast projects stock to or below it within the selected horizon, and
+`Stock Sufficient` when the forecast remains above it. Without a validated
+forecast, products above the configured reorder level are classified as
+`Insufficient Historical Data`; no future demand or projected stock is
+fabricated. The legacy `status` field remains unchanged for existing callers.
+
+The calculation also returns `available_stock: null` because reservations and
+unavailable quantities are not represented in the schema. Supplier lead time
+and safety stock are unavailable, so calculated reorder points and suggested
+order quantities remain null. Overstock risk is not classified because no
+business-defined threshold exists. Stock movements are not added to sales
+demand because `OUT` movements may already represent sales.
+
+The recommendation calculation is not mounted as a public route. The project
+has no authentication or business-membership authorization middleware;
+filtering SQL by a caller-supplied `business_id` isolates query results but
+does not authorize that caller to access the business. Do not mount or expose
+the route until authenticated identity and business membership checks are
+implemented. Existing forecast read routes have the same authorization
+limitation.
 
 ## Optional IBM watsonx.ai explanations
 
@@ -156,7 +174,24 @@ explicit fallback explanation without failing the forecast request.
 
 ## Current data limitation
 
-The project database inspection for this implementation found no products or
-sales, so no model was trained and no predictions, MAE, or RMSE values are
-reported. Once genuine completed sales exist, use the readiness endpoint to
-check each product before initiating protected training.
+As of 2026-12-07, the Stage 7.1 export contains 589 completed sales,
+1,459 completed sale items, 12 products, and 1,617 stock movements across two
+businesses. The data covers 2025-12-05 through 2026-12-04. It contains 1,350
+observed product-days and 582 observed product-weeks. The export found 2,969
+unobserved product-calendar days within the observed histories, and the schema
+does not identify whether those gaps mean zero demand or incomplete recording.
+
+No daily feature row has all required calendar lags; 393 weekly rows have
+complete prior-period features, but these are only weeks with recorded sales.
+Weeks without a sale record are absent, not verified zero-demand examples.
+Training on only the observed weeks would condition the target on recorded
+sales and would not support an unbiased total weekly-demand forecast.
+
+Therefore no model was trained, no model artifact was created, and no
+evaluation metrics or predictions are reported for this data snapshot. The
+existing Python normalizer and backend history response fill missing calendar
+dates with zero; do not use them for this dataset until sales-record coverage
+is verified or the data source explicitly distinguishes complete zero-sales
+periods from unobserved periods. Once coverage is trustworthy, re-export the
+data, review per-product readiness, and use chronological validation and test
+periods before enabling training.

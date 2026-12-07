@@ -11,12 +11,17 @@
 *credentials*.json
 **/credentials/
 **/secrets/
+*.local
+*.local.*
 
 # Dependencies, builds, and test output
 node_modules/
 dist/
+dist-ssr/
+.vite/
 build/
 coverage/
+logs/
 
 # Logs and temporary files
 *.log
