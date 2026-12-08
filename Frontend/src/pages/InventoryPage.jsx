@@ -35,8 +35,8 @@ import {
   listSuppliers,
   updateProduct,
 } from '../services/inventoryApi.js'
+import { useAuth } from '../hooks/useAuth.js'
 
-const BUSINESS_ID = import.meta.env.VITE_BUSINESS_ID?.trim() ?? ''
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const PAGE_SIZE = 10
 const MAX_DATABASE_ID = 9223372036854775807n
@@ -644,6 +644,7 @@ function MovementHistory({
 }
 
 function InventoryPage({ page: pageInfo }) {
+  const { businessId: BUSINESS_ID } = useAuth()
   const [products, setProducts] = useState([])
   const [summary, setSummary] = useState(null)
   const [movements, setMovements] = useState([])
@@ -758,7 +759,7 @@ function InventoryPage({ page: pageInfo }) {
     }
     load()
     return () => { active = false }
-  }, [configured])
+  }, [configured, BUSINESS_ID])
 
   const filteredProducts = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -939,12 +940,9 @@ function InventoryPage({ page: pageInfo }) {
             <div>
               <h2 className="font-semibold text-slate-900">Inventory API configuration required</h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                Set <code>VITE_API_BASE_URL</code> and <code>VITE_BUSINESS_ID</code> in
-                {' '}<code>Frontend/.env</code>, then restart the Vite server. The backend
-                requires a business ID for inventory operations.
+                Sign in with an authorized business workspace to load inventory data.
               </p>
               {!API_BASE_URL && <p className="mt-2 text-sm text-rose-700">VITE_API_BASE_URL is not set.</p>}
-              {API_BASE_URL && !isValidBusinessId(BUSINESS_ID) && <p className="mt-2 text-sm text-rose-700">VITE_BUSINESS_ID must be a valid positive database ID.</p>}
             </div>
           </div>
         </Card>

@@ -24,9 +24,9 @@ import {
   getProductForecast,
 } from '../services/forecastApi.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
+import { useAuth } from '../hooks/useAuth.js'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
-const BUSINESS_ID = import.meta.env.VITE_BUSINESS_ID?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 
 function Metric({ label, value, icon: Icon, tone }) {
@@ -73,6 +73,7 @@ function ChartEmpty({ children }) {
 }
 
 function ForecastingPage({ page }) {
+  const { businessId: BUSINESS_ID } = useAuth()
   const configured = Boolean(API_BASE_URL && BUSINESS_ID_PATTERN.test(BUSINESS_ID))
   const [overview, setOverview] = useState(null)
   const [performance, setPerformance] = useState(null)
@@ -108,7 +109,7 @@ function ForecastingPage({ page }) {
       })
 
     return () => { active = false }
-  }, [configured])
+  }, [configured, BUSINESS_ID])
 
   useEffect(() => {
     let active = true
@@ -126,7 +127,7 @@ function ForecastingPage({ page }) {
       })
 
     return () => { active = false }
-  }, [configured, productId, horizon])
+  }, [configured, BUSINESS_ID, productId, horizon])
 
   const products = overview?.products ?? []
   const chartData = useMemo(() => {
@@ -155,7 +156,7 @@ function ForecastingPage({ page }) {
 
       {!configured && (
         <p className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
-          Configure VITE_API_BASE_URL and a valid VITE_BUSINESS_ID in Frontend/.env to load forecasting data.
+          Sign in with an authorized business workspace to load forecasting data.
         </p>
       )}
       {error && (

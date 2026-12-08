@@ -4,6 +4,7 @@ import Avatar from '../common/Avatar.jsx'
 import ProfileSettingsModal from '../profile/ProfileSettingsModal.jsx'
 import SearchInput from '../common/SearchInput.jsx'
 import { useProfile } from '../../hooks/useProfile.js'
+import { useAuth } from '../../hooks/useAuth.js'
 
 function TopNavbar({
   title,
@@ -13,6 +14,13 @@ function TopNavbar({
   onCloseProfileEditor,
 }) {
   const { profile } = useProfile()
+  const {
+    businesses,
+    businessId,
+    selectBusiness,
+    signOut,
+    user,
+  } = useAuth()
 
   function openProfileEditor(event) {
     event.currentTarget.closest('details').open = false
@@ -86,11 +94,27 @@ function TopNavbar({
                   <p className="truncate text-sm font-semibold text-slate-800">
                     {profile.displayName}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Local profile
+                  <p className="mt-0.5 truncate text-xs text-slate-500">
+                    {user?.email}
                   </p>
                 </div>
               </div>
+              {businesses.length > 1 && (
+                <label className="block border-t border-border px-3 py-3 text-xs font-medium text-slate-600">
+                  Business workspace
+                  <select
+                    className="mt-1.5 min-h-9 w-full rounded-control border border-border bg-white px-2 text-sm text-slate-800"
+                    onChange={(event) => selectBusiness(event.target.value)}
+                    value={businessId}
+                  >
+                    {businesses.map((business) => (
+                      <option key={business.business_id} value={business.business_id}>
+                        {business.business_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="space-y-1 border-t border-border pt-2">
                 <button
                   className="flex min-h-10 w-full items-center gap-2 rounded-control px-3 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
@@ -107,14 +131,15 @@ function TopNavbar({
                   Account settings
                 </Link>
                 <button
-                  aria-label="Log out (authentication is not configured)"
-                  className="flex min-h-10 w-full cursor-not-allowed items-center justify-between rounded-control px-3 text-left text-sm text-slate-400"
-                  disabled
-                  title="Authentication is not configured"
+                  aria-label="Log out"
+                  className="flex min-h-10 w-full items-center justify-between rounded-control px-3 text-left text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details').open = false
+                    signOut()
+                  }}
                   type="button"
                 >
                   <span>Log out</span>
-                  <span className="text-[11px]">Unavailable</span>
                 </button>
               </div>
             </div>

@@ -30,9 +30,9 @@ import {
   getTopProducts,
 } from '../services/analyticsApi.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
+import { useAuth } from '../hooks/useAuth.js'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
-const BUSINESS_ID = import.meta.env.VITE_BUSINESS_ID?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 
 function localDate(date) {
@@ -101,6 +101,7 @@ function ChartEmpty({ children }) {
 }
 
 function DashboardPage() {
+  const { businessId: BUSINESS_ID } = useAuth()
   const inventoryConfigured = Boolean(API_BASE_URL && BUSINESS_ID_PATTERN.test(BUSINESS_ID))
   const [period, setPeriod] = useState(initialDateRange)
   const [granularity, setGranularity] = useState('day')
@@ -151,7 +152,7 @@ function DashboardPage() {
       })
 
     return () => { active = false }
-  }, [inventoryConfigured, startDate, endDate, granularity, periodError])
+  }, [inventoryConfigured, BUSINESS_ID, startDate, endDate, granularity, periodError])
 
   const topProducts = useMemo(
     () => (analytics?.topProducts ?? []).filter((product) => Number(product.sales_revenue) > 0),
@@ -256,7 +257,7 @@ function DashboardPage() {
         )}
         {!inventoryConfigured && (
           <p className="mt-4 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-            Configure VITE_API_BASE_URL and a valid VITE_BUSINESS_ID in Frontend/.env to load business analytics.
+            Sign in with an authorized business workspace to load business analytics.
           </p>
         )}
         {analyticsError && (

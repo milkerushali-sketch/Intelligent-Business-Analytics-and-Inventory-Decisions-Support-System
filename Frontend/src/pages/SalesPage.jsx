@@ -23,8 +23,8 @@ import {
   getSalesApiErrorMessage,
   listSales,
 } from '../services/salesApi.js'
+import { useAuth } from '../hooks/useAuth.js'
 
-const BUSINESS_ID = import.meta.env.VITE_BUSINESS_ID?.trim() ?? ''
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 const PAGE_SIZE = 10
@@ -200,6 +200,7 @@ function SaleDetails({ sale, onClose }) {
 }
 
 function SalesPage({ page }) {
+  const { businessId: BUSINESS_ID } = useAuth()
   const [sales, setSales] = useState([])
   const [products, setProducts] = useState([])
   const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 })
@@ -240,7 +241,7 @@ function SalesPage({ page }) {
       setLoading(false)
       if (includeProducts) setProductsLoading(false)
     }
-  }, [])
+  }, [BUSINESS_ID])
 
   useEffect(() => {
     if (!configured) return undefined
@@ -270,7 +271,7 @@ function SalesPage({ page }) {
 
     loadInitialData()
     return () => { active = false }
-  }, [configured])
+  }, [configured, BUSINESS_ID])
 
   const isLoading = configured && loading
   const isProductsLoading = configured && productsLoading
@@ -420,8 +421,7 @@ function SalesPage({ page }) {
 
       {!configured && (
         <Notice>
-          Configure <code>VITE_API_BASE_URL</code> and a valid <code>VITE_BUSINESS_ID</code> in
-          {' '}<code>Frontend/.env</code> to load sales and products.
+          Sign in with an authorized business workspace to load sales and products.
         </Notice>
       )}
       {success && <Notice variant="success">{success}</Notice>}

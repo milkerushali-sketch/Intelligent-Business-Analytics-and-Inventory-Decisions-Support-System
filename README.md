@@ -5,17 +5,27 @@ An AI-powered, full-stack SaaS business analytics platform designed to simplify 
 ## Key Modules
 
 ### 1. Inventory Management:
+
 Product management, stock tracking, and low-stock alerts.
-### 2. Sales Management: 
+
+### 2. Sales Management:
+
 Transaction processing, billing records, and sales history.
-### 3. Business Analytics: 
+
+### 3. Business Analytics:
+
 Revenue analysis, sales trends, product performance, and Power BI dashboards.
-### 4. AI & Demand Forecasting: 
+
+### 4. AI & Demand Forecasting:
+
 Machine Learning-based demand prediction and intelligent reorder recommendations.
+
 ### 5. SaaS Administration:
+
 Authentication, role-based access control, and business account management.
 
 ## Technology Stack
+
 ```
 | Layer               | Technologies           |
 | ------------------- | ---------------------- |
@@ -34,6 +44,7 @@ Authentication, role-based access control, and business account management.
 ```
 
 ## REST API Endpoints
+
 ```
 |Method| Endpoint                     | Description              |
 | ---  | -----------------------------| ------------------------ |
@@ -43,6 +54,7 @@ Authentication, role-based access control, and business account management.
 |GET   | "/api/analytics/sales"       | Retrieve sales analytics |
 |POST  | "/api/forecast/demand"       | Generate demand forecasts|
 ```
+
 ## Authentication
 
 The backend uses PostgreSQL-backed sessions with HttpOnly cookies. Cookies use
@@ -50,6 +62,7 @@ SameSite=Lax and are Secure in production. The frontend fetches and sends CSRF
 tokens automatically for requests that change data.
 
 ### Authentication endpoints
+
 ```
 | Method | Endpoint              | Description                                         |
 | ------ | --------------------- | --------------------------------------------------- |
@@ -76,6 +89,7 @@ random value of at least 32 bytes. Keep it private and never place it in
 frontend configuration or commit it to source control.
 
 ## System Architecture
+
 ```
                     USERS
                       |
@@ -100,129 +114,128 @@ frontend configuration or commit it to source control.
 ## Project Workflow
 
 ```mermaid
+
 flowchart TD
-    A([Start]) --> B[User Login / Registration]
-    B --> C{Authentication Valid?}
-    C -- No --> B
-    C -- Yes --> D[Role-Based Dashboard]
+A([Start]) --> B[Login or Registration]
+B --> C[Submit CSRF-Protected Request]
+C --> D{Login or Register?}
+D -- Register --> E[Create User, New Business and Owner Membership]
+D -- Login --> F[Verify Credentials and Active Membership]
+E --> G[Create PostgreSQL-Backed Session]
+F --> H{Login Valid?}
+H -- No --> B
+H -- Yes --> G
+G --> I[Authorized Role-Based Dashboard]
 
-    D --> E[Inventory Management]
-    D --> F[Sales Management]
+    I --> J[Inventory Management]
+    I --> K[Sales Management]
+    J --> L{Active Membership for Requested Business?}
+    K --> L
+    L -- No --> M[403 Access Denied]
+    L -- Yes --> N[(PostgreSQL Database)]
 
-    E --> G[(PostgreSQL Database)]
-    F --> G
+    N --> O[Data Processing and Analytics]
+    O --> P[Power BI Dashboard]
+    O --> Q[Machine Learning Model]
+    Q --> R[Demand Forecasting]
+    R --> S[Smart Reorder Recommendations]
 
-    G --> H[Data Processing and Analytics]
+    N --> T[IBM watsonx.ai]
+    T --> U[AI Business Assistant]
 
-    H --> I[Power BI Dashboard]
-    H --> J[Machine Learning Model]
-    J --> K[Demand Forecasting]
-    K --> L[Smart Reorder Recommendations]
+    P --> V[Business Owner Reviews Insights]
+    S --> V
+    U --> V
 
-    G --> M[IBM watsonx.ai]
-    M --> N[AI Business Assistant]
+    V --> W[Data-Driven Business Decisions]
+    W --> X([End])
 
-    I --> O[Business Owner Reviews Insights]
-    L --> O
-    N --> O
-
-    O --> P[Data-Driven Business Decisions]
-    P --> Q([End])
 ```
 
 ## Project Structure
+
 ```
-business-analytics-system/
-│
-├── frontend/                 # React application
-│   ├── public/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── layouts/
-│   │   ├── services/
-│   │   ├── hooks/
-│   │   └── utils/
-│   ├── package.json
-│   └── .env.example
-│
-├── backend/                  # Express REST API
+Intelligent-Business-Analytics-and-Inventory-Decisions-Support-System/
+├── Backend/
+│   ├── migrations/
+│   │   ├── 001_core_business_schema.sql
+│   │   ├── 002_sales_notes.sql
+│   │   ├── 003_analytics_views.sql
+│   │   ├── 004_analytics_dimensions.sql
+│   │   └── 005_authentication.sql
+│   ├── scripts/
 │   ├── src/
 │   │   ├── config/
 │   │   ├── controllers/
-│   │   ├── routes/
 │   │   ├── middleware/
+│   │   ├── routes/
+│   │   └── services/
+│   ├── tests/
+│   ├── forecasting/
+│   ├── .env.example
+│   └── package.json
+├── Frontend/
+│   ├── public/
+│   ├── src/
+│   │   ├── assets/
+│   │   ├── components/
+│   │   │   ├── auth/
+│   │   │   ├── layout/
+│   │   │   └── profile/
+│   │   ├── context/
+│   │   ├── hooks/
+│   │   ├── pages/
 │   │   ├── services/
-│   │   ├── models/
 │   │   └── utils/
-│   ├── tests/
-│   ├── package.json
-│   └── .env.example
-│
-├── ml-service/               # Python ML service
-│   ├── app/
-│   │   ├── main.py
-│   │   ├── preprocessing/
-│   │   ├── training/
-│   │   ├── prediction/
-│   │   └── models/
-│   ├── tests/
-│   └── requirements.txt
-│
-├── database/
-│   ├── migrations/
-│   ├── schema.sql
-│   └── seed.sql
-│
-├── analytics/
-│   └── powerbi/
-│
-├── docs/
-│   ├── architecture.md
-│   └── api-documentation.md
-│
+│   ├── .env.example
+│   └── package.json
+├── PowerBI/
 ├── .github/
-│   └── workflows/
-│       ├── frontend-ci.yml
-│       ├── backend-ci.yml
-│       └── ml-ci.yml
-│
 ├── package.json
-├── package-lock.json
 ├── .gitignore
-├── render.yaml
 └── README.md
 ```
 
 ## Run Locally
 
 Start the complete development environment using a single command:
+
 ```
+
 npm install
 npm run dev
+
 ```
+
 The root "package.json" coordinates the frontend, backend, and ML service.
 
 Prerequisites:
+
 ```
+
 - Node.js and npm
 - Python
 - PostgreSQL
 - Required environment variables and API credentials
 - Installed Python dependencies
+
 ```
 
 ## CI/CD & Deployment
+
 ```
-|Component     | Platform         |
-| ------------ | ---------------- |
-|Frontend      | Vercel           |
-|Backend API   | Render           |
-|ML Service    | Render           |
-|Database      | Hosted PostgreSQL|
-|CI/CD         | GitHub Actions   |
-|Source Control| GitHub           |
+
+| Component      | Platform          |
+| -------------- | ----------------- |
+| Frontend       | Vercel            |
+| Backend API    | Render            |
+| ML Service     | Render            |
+| Database       | Hosted PostgreSQL |
+| CI/CD          | GitHub Actions    |
+| Source Control | GitHub            |
+
 ```
+
 - Automated build, linting, and testing workflows.
 - Independent deployment of frontend, backend, and ML services.
 - Environment-specific configurations.

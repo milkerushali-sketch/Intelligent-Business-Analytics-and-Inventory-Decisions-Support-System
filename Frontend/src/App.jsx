@@ -8,11 +8,15 @@ import ModulePage from './pages/ModulePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import { MODULE_PAGES } from './utils/navigation.js'
+import ProtectedRoute from './components/auth/ProtectedRoute.jsx'
+import AuthPage from './pages/AuthPage.jsx'
 
 function App() {
   return (
     <Routes>
-      <Route element={<MainLayout />}>
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         {MODULE_PAGES.map((page) => (
