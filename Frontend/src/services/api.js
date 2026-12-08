@@ -1,6 +1,8 @@
 import axios from 'axios'
 
 export const apiBaseUrl = import.meta.env.VITE_API_BASE_URL
+  ?.replace(/([^:]\/)\/+/g, '$1')
+  .replace(/\/+$/, '')
 
 async function refreshCsrfToken() {
   const response = await axios.get('/auth/csrf', {

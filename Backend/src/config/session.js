@@ -8,7 +8,7 @@ export const sessionCookieName = 'ibads.sid';
 export const sessionCookieOptions = {
   httpOnly: true,
   secure: env.nodeEnv === 'production',
-  sameSite: 'lax',
+  sameSite: env.nodeEnv === 'production' ? 'none' : 'lax',
   path: '/',
   maxAge: 8 * 60 * 60 * 1000,
 };
