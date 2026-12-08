@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { pool, closeDatabasePool } from '../config/database.js';
 import { env } from '../config/env.js';
 import app from '../app.js';
@@ -38,6 +39,21 @@ async function verifyInventoryApi() {
       [businessId, `supplier-${fixtureName}`],
     );
     const supplier = supplierResult.rows[0];
+    const userEmail = `inventory-api-${randomUUID()}@example.test`;
+    const userResult = await client.query(
+      `INSERT INTO app_users (email, password_hash)
+       VALUES ($1, $2)
+       RETURNING id`,
+      [
+        userEmail,
+        await bcrypt.hash('InventoryApiTestPassword-123', 12),
+      ],
+    );
+    await client.query(
+      `INSERT INTO business_memberships (user_id, business_id, role)
+       VALUES ($1, $2, 'owner')`,
+      [userResult.rows[0].id, businessId],
+    );
 
     env.inventoryAlertWebhookUrl = '';
     env.inventoryAlertWebhookToken = '';
@@ -74,14 +90,34 @@ async function verifyInventoryApi() {
     });
 
     const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+    let cookie = '';
+    let csrfToken = '';
     async function request(method, path, body) {
+      const headers = {};
+      if (body) headers['content-type'] = 'application/json';
+      if (cookie) headers.cookie = cookie;
+      if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        headers['x-csrf-token'] = csrfToken;
+      }
       const response = await fetch(`${baseUrl}${path}`, {
         method,
-        headers: body ? { 'content-type': 'application/json' } : undefined,
+        headers,
         body: body ? JSON.stringify(body) : undefined,
       });
-      return { status: response.status, body: await response.json() };
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';', 1)[0];
+      const responseBody = await response.json();
+      if (responseBody.csrfToken) csrfToken = responseBody.csrfToken;
+      return { status: response.status, body: responseBody };
     }
+
+    const csrf = await request('GET', '/auth/csrf');
+    assert.equal(csrf.status, 200);
+    const login = await request('POST', '/auth/login', {
+      email: userEmail,
+      password: 'InventoryApiTestPassword-123',
+    });
+    assert.equal(login.status, 200);
 
     const categories = await request(
       'GET',
@@ -98,10 +134,7 @@ async function verifyInventoryApi() {
     assert.deepEqual(suppliers.body.data, [supplier]);
 
     const foreignScope = await request('GET', '/categories?business_id=32');
-    assert.equal(foreignScope.status, 200);
-    assert.ok(
-      foreignScope.body.data.every((item) => String(item.id) !== String(category.id)),
-    );
+    assert.equal(foreignScope.status, 403);
 
     function productInput(sku, name) {
       return {

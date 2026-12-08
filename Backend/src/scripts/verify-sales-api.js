@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { pool, closeDatabasePool } from '../config/database.js';
 import { env } from '../config/env.js';
 import app from '../app.js';
@@ -40,6 +41,18 @@ async function verifySalesApi() {
 
     const firstBusiness = await createBusiness(firstBusinessName);
     const secondBusiness = await createBusiness(secondBusinessName);
+    const userEmail = `sales-api-${fixtureSuffix}@example.test`;
+    const userResult = await client.query(
+      `INSERT INTO app_users (email, password_hash)
+       VALUES ($1, $2)
+       RETURNING id`,
+      [userEmail, await bcrypt.hash('SalesApiTestPassword-123', 12)],
+    );
+    await client.query(
+      `INSERT INTO business_memberships (user_id, business_id, role)
+       VALUES ($1, $2, 'owner')`,
+      [userResult.rows[0].id, firstBusiness.businessId],
+    );
 
     async function createProduct({
       businessId,
@@ -136,15 +149,37 @@ async function verifySalesApi() {
       server.once('error', reject);
     });
 
-    const baseUrl = `http://127.0.0.1:${server.address().port}/api/sales`;
+    const apiBaseUrl = `http://127.0.0.1:${server.address().port}/api`;
+    const salesBaseUrl = `${apiBaseUrl}/sales`;
+    let cookie = '';
+    let csrfToken = '';
     async function request(method, path, body) {
+      const headers = {};
+      if (body) headers['content-type'] = 'application/json';
+      if (cookie) headers.cookie = cookie;
+      if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        headers['x-csrf-token'] = csrfToken;
+      }
+      const baseUrl = path.startsWith('/auth/') ? apiBaseUrl : salesBaseUrl;
       const response = await fetch(`${baseUrl}${path}`, {
         method,
-        headers: body ? { 'content-type': 'application/json' } : undefined,
+        headers,
         body: body ? JSON.stringify(body) : undefined,
       });
-      return { status: response.status, body: await response.json() };
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';', 1)[0];
+      const responseBody = await response.json();
+      if (responseBody.csrfToken) csrfToken = responseBody.csrfToken;
+      return { status: response.status, body: responseBody };
     }
+
+    const csrf = await request('GET', '/auth/csrf');
+    assert.equal(csrf.status, 200);
+    const login = await request('POST', '/auth/login', {
+      email: userEmail,
+      password: 'SalesApiTestPassword-123',
+    });
+    assert.equal(login.status, 200);
 
     const created = await request('POST', '/', {
       business_id: firstBusiness.businessId,
@@ -227,8 +262,7 @@ async function verifySalesApi() {
       'GET',
       `/?business_id=${secondBusiness.businessId}`,
     );
-    assert.equal(otherBusinessSales.status, 200);
-    assert.equal(otherBusinessSales.body.pagination.total, 0);
+    assert.equal(otherBusinessSales.status, 403);
 
     const salesBeforeFailures = await client.query(
       'SELECT COUNT(*) AS total FROM sales WHERE business_id = $1',

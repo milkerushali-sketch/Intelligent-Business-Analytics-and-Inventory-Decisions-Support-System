@@ -9,6 +9,9 @@ const requiredTables = [
   'stock_movements',
   'sales',
   'sale_items',
+  'app_users',
+  'business_memberships',
+  'user_sessions',
 ];
 
 async function expectRejected(client, label, query, values) {
