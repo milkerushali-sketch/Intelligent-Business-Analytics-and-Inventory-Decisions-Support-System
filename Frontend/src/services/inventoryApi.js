@@ -1,4 +1,4 @@
-import api from './api.js'
+import api, { getApiErrorMessage } from './api.js'
 
 const PAGE_SIZE = 100
 
@@ -93,20 +93,4 @@ export async function listAlerts(type, businessId, page) {
   return response.data
 }
 
-export function getApiErrorMessage(error) {
-  if (error.response?.data?.message) {
-    const errors = error.response.data.errors
-    if (errors && typeof errors === 'object') {
-      const [field, detail] = Object.entries(errors)[0] ?? []
-      if (field && detail) return `${field.replaceAll('_', ' ')}: ${detail}`
-    }
-    return error.response.data.message
-  }
-  if (error.code === 'ECONNABORTED') {
-    return 'The inventory service took too long to respond. Please try again.'
-  }
-  if (!error.response) {
-    return 'Unable to reach the inventory service. Check the API URL and backend status.'
-  }
-  return 'The inventory request could not be completed. Please try again.'
-}
+export { getApiErrorMessage }

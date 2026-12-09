@@ -213,6 +213,19 @@ async function verifyAuthentication() {
       'Login must rotate the session identifier.',
     );
 
+    const currentSession = await request(
+      'GET',
+      '/auth/me',
+      { cookie: validLogin.cookie },
+    );
+    assert.equal(currentSession.status, 200);
+    assert.equal(currentSession.body.user.email, `auth-a-${suffix}@example.test`);
+    assert.ok(
+      currentSession.body.businesses.some(
+        (business) => business.business_id === businessA,
+      ),
+    );
+
     const previousSession = await request(
       'GET',
       '/auth/me',

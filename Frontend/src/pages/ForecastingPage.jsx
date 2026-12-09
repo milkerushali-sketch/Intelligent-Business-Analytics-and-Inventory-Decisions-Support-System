@@ -24,10 +24,13 @@ import {
   getProductForecast,
   getForecastRecommendations,
 } from '../services/forecastApi.js'
+import {
+  apiBaseUrl,
+  apiConfigurationError,
+} from '../services/api.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 
 function Metric({ label, value, icon: Icon, tone }) {
@@ -75,7 +78,9 @@ function ChartEmpty({ children }) {
 
 function ForecastingPage({ page }) {
   const { businessId: BUSINESS_ID } = useAuth()
-  const configured = Boolean(API_BASE_URL && BUSINESS_ID_PATTERN.test(BUSINESS_ID))
+  const configured = Boolean(
+    apiBaseUrl && BUSINESS_ID_PATTERN.test(BUSINESS_ID),
+  )
   const [overview, setOverview] = useState(null)
   const [performance, setPerformance] = useState(null)
   const [forecast, setForecast] = useState(null)
@@ -176,7 +181,11 @@ function ForecastingPage({ page }) {
 
       {!configured && (
         <p className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
-          Sign in with an authorized business workspace to load forecasting data.
+          {!BUSINESS_ID
+            ? 'Sign in with an authorized business workspace to load forecasting data.'
+            : !apiBaseUrl
+              ? apiConfigurationError.message
+              : 'The selected business workspace ID is invalid.'}
         </p>
       )}
       {error && (

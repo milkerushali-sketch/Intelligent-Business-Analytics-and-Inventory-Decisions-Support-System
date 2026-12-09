@@ -29,10 +29,13 @@ import {
   getStockMovementAnalytics,
   getTopProducts,
 } from '../services/analyticsApi.js'
+import {
+  apiBaseUrl,
+  apiConfigurationError,
+} from '../services/api.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 
 function localDate(date) {
@@ -102,7 +105,9 @@ function ChartEmpty({ children }) {
 
 function DashboardPage() {
   const { businessId: BUSINESS_ID } = useAuth()
-  const inventoryConfigured = Boolean(API_BASE_URL && BUSINESS_ID_PATTERN.test(BUSINESS_ID))
+  const inventoryConfigured = Boolean(
+    apiBaseUrl && BUSINESS_ID_PATTERN.test(BUSINESS_ID),
+  )
   const [period, setPeriod] = useState(initialDateRange)
   const [granularity, setGranularity] = useState('day')
   const [analytics, setAnalytics] = useState(null)
@@ -257,7 +262,11 @@ function DashboardPage() {
         )}
         {!inventoryConfigured && (
           <p className="mt-4 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-            Sign in with an authorized business workspace to load business analytics.
+            {!BUSINESS_ID
+              ? 'Sign in with an authorized business workspace to load business analytics.'
+              : !apiBaseUrl
+                ? apiConfigurationError.message
+                : 'The selected business workspace ID is invalid.'}
           </p>
         )}
         {analyticsError && (

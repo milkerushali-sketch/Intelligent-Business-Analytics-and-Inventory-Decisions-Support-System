@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import api from '../services/api.js'
+import api, { getApiErrorMessage } from '../services/api.js'
 import AuthContext from './AuthContext.jsx'
 
 function accountState(payload) {
@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
         if (active) updateAccount(response.data)
       } catch (error) {
         if (active && error.response?.status !== 401) {
-          setAuthError('Unable to verify your session. Check the API connection.')
+          setAuthError(getApiErrorMessage(error))
         }
       } finally {
         if (active) setReady(true)
@@ -81,8 +81,8 @@ export function AuthProvider({ children }) {
     try {
       await api.post('/auth/logout')
       setAuthError('')
-    } catch {
-      setAuthError('The server could not confirm logout. Your local session was cleared.')
+    } catch (error) {
+      setAuthError(`The server could not confirm logout. ${getApiErrorMessage(error)}`)
     } finally {
       clearAccount()
     }

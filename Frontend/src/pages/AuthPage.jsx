@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth.js'
+import { getApiErrorMessage } from '../services/api.js'
 
 function AuthPage({ mode }) {
   const { user, ready, signIn, register, authError } = useAuth()
@@ -38,14 +39,7 @@ function AuthPage({ mode }) {
       }
       navigate(location.state?.from?.pathname ?? '/dashboard', { replace: true })
     } catch (requestError) {
-      const responseData = requestError.response?.data
-      const validationDetails = Object.entries(responseData?.errors ?? {})
-        .map(([field, detail]) => `${field.replaceAll('_', ' ')}: ${detail}`)
-        .join(' ')
-      const message = responseData?.message
-        ?? authError
-        ?? 'Unable to complete sign-in. Please try again.'
-      setError(validationDetails ? `${message} ${validationDetails}` : message)
+      setError(getApiErrorMessage(requestError) || authError)
     } finally {
       setSubmitting(false)
     }

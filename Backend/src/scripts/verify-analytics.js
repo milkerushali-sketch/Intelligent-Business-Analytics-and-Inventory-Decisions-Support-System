@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { closeDatabasePool, pool } from '../config/database.js';
 import app from '../app.js';
 import {
@@ -77,6 +78,29 @@ async function verifyAnalytics() {
       [`analytics-empty-${suffix}`],
     );
     const emptyBusinessId = emptyBusinessResult.rows[0].id;
+    const unauthorizedBusinessResult = await client.query(
+      'INSERT INTO businesses (name) VALUES ($1) RETURNING id',
+      [`analytics-unauthorized-${suffix}`],
+    );
+    const unauthorizedBusinessId = unauthorizedBusinessResult.rows[0].id;
+    const userEmail = `analytics-api-${suffix}@example.test`;
+    const userResult = await client.query(
+      `INSERT INTO app_users (email, password_hash)
+       VALUES ($1, $2)
+       RETURNING id`,
+      [userEmail, await bcrypt.hash('AnalyticsApiTestPassword-123', 12)],
+    );
+    for (const authorizedBusinessId of [
+      businessId,
+      isolatedBusinessId,
+      emptyBusinessId,
+    ]) {
+      await client.query(
+        `INSERT INTO business_memberships (user_id, business_id, role)
+         VALUES ($1, $2, 'owner')`,
+        [userResult.rows[0].id, authorizedBusinessId],
+      );
+    }
     const categoryResult = await client.query(
       'INSERT INTO categories (business_id, name) VALUES ($1, $2) RETURNING id',
       [businessId, `analytics-category-${suffix}`],
@@ -347,10 +371,37 @@ async function verifyAnalytics() {
       server.once('listening', resolve);
       server.once('error', reject);
     });
-    const baseUrl = `http://127.0.0.1:${server.address().port}/api/analytics`;
+    const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+    let cookie = '';
+    let csrfToken = '';
+    async function request(method, path, body) {
+      const headers = {};
+      if (body) headers['content-type'] = 'application/json';
+      if (cookie) headers.cookie = cookie;
+      if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+        headers['x-csrf-token'] = csrfToken;
+      }
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const setCookie = response.headers.get('set-cookie');
+      if (setCookie) cookie = setCookie.split(';', 1)[0];
+      const responseBody = await response.json();
+      if (responseBody.csrfToken) csrfToken = responseBody.csrfToken;
+      return { status: response.status, body: responseBody };
+    }
+    const csrf = await request('GET', '/auth/csrf');
+    assert.equal(csrf.status, 200);
+    const login = await request('POST', '/auth/login', {
+      email: userEmail,
+      password: 'AnalyticsApiTestPassword-123',
+    });
+    assert.equal(login.status, 200);
+
     async function getApi(path) {
-      const response = await fetch(`${baseUrl}${path}`);
-      return { status: response.status, body: await response.json() };
+      return request('GET', `/analytics${path}`);
     }
 
     const scope = new URLSearchParams({
@@ -594,6 +645,10 @@ async function verifyAnalytics() {
       isolatedProductRanking.body.data.map((product) => product.product_id),
       [isolatedProductId],
     );
+    const unauthorizedOverview = await getApi(
+      `/overview?business_id=${unauthorizedBusinessId}`,
+    );
+    assert.equal(unauthorizedOverview.status, 403);
 
     const emptyScope = `business_id=${emptyBusinessId}`;
     const emptyOverview = await getApi(`/overview?${emptyScope}`);
@@ -634,18 +689,24 @@ async function verifyAnalytics() {
     assert.deepEqual(emptyMovements.body.data.products, []);
 
     const invalidRequests = [
-      '/overview?business_id=not-an-id',
-      `/overview?business_id=${businessId}&start_date=2026-02-30`,
-      `/sales-trends?business_id=${businessId}&granularity=year`,
-      `/top-products?business_id=${businessId}&sort_by=profit`,
-      `/top-products?business_id=${businessId}&sort_by=${encodeURIComponent("slow_moving' OR '1'='1")}`,
-      `/top-products?business_id=${encodeURIComponent(`${businessId} OR 1=1`)}`,
-      `/inventory?business_id=${businessId}&status=INVALID`,
-      `/stock-movements?business_id=${businessId}&limit=101`,
+      { path: '/overview?business_id=not-an-id', expectedStatus: 403 },
+      { path: `/overview?business_id=${businessId}&start_date=2026-02-30`, expectedStatus: 400 },
+      { path: `/sales-trends?business_id=${businessId}&granularity=year`, expectedStatus: 400 },
+      { path: `/top-products?business_id=${businessId}&sort_by=profit`, expectedStatus: 400 },
+      {
+        path: `/top-products?business_id=${businessId}&sort_by=${encodeURIComponent("slow_moving' OR '1'='1")}`,
+        expectedStatus: 400,
+      },
+      {
+        path: `/top-products?business_id=${encodeURIComponent(`${businessId} OR 1=1`)}`,
+        expectedStatus: 403,
+      },
+      { path: `/inventory?business_id=${businessId}&status=INVALID`, expectedStatus: 400 },
+      { path: `/stock-movements?business_id=${businessId}&limit=101`, expectedStatus: 400 },
     ];
-    for (const path of invalidRequests) {
+    for (const { path, expectedStatus } of invalidRequests) {
       const invalidResponse = await getApi(path);
-      assert.equal(invalidResponse.status, 400, path);
+      assert.equal(invalidResponse.status, expectedStatus, path);
     }
 
     const views = await client.query(

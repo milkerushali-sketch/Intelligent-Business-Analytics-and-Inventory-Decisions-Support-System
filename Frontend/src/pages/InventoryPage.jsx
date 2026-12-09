@@ -35,9 +35,12 @@ import {
   listSuppliers,
   updateProduct,
 } from '../services/inventoryApi.js'
+import {
+  apiBaseUrl,
+  apiConfigurationError,
+} from '../services/api.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const PAGE_SIZE = 10
 const MAX_DATABASE_ID = 9223372036854775807n
 
@@ -672,7 +675,7 @@ function InventoryPage({ page: pageInfo }) {
   const [movementForm, setMovementForm] = useState({ productId: '', quantity: '', reason: '' })
   const [movementSubmitting, setMovementSubmitting] = useState(false)
 
-  const configured = Boolean(API_BASE_URL && isValidBusinessId(BUSINESS_ID))
+  const configured = Boolean(apiBaseUrl && isValidBusinessId(BUSINESS_ID))
 
   async function refreshProducts() {
     const nextProducts = await listAllProducts(BUSINESS_ID)
@@ -940,9 +943,12 @@ function InventoryPage({ page: pageInfo }) {
             <div>
               <h2 className="font-semibold text-slate-900">Inventory API configuration required</h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-                Sign in with an authorized business workspace to load inventory data.
+                {!BUSINESS_ID
+                  ? 'Sign in with an authorized business workspace to load inventory data.'
+                  : !apiBaseUrl
+                    ? apiConfigurationError.message
+                    : 'The selected business workspace ID is invalid.'}
               </p>
-              {!API_BASE_URL && <p className="mt-2 text-sm text-rose-700">VITE_API_BASE_URL is not set.</p>}
             </div>
           </div>
         </Card>

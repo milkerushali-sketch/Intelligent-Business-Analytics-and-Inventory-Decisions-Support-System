@@ -10,6 +10,7 @@ import { notFoundHandler } from './middleware/not-found.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
 import authRouter from './routes/auth.routes.js';
 import alertRouter from './routes/alert.routes.js';
+import assistantRouter from './routes/assistant.routes.js';
 import analyticsRouter from './routes/analytics.routes.js';
 import catalogRouter from './routes/catalog.routes.js';
 import healthRouter from './routes/health.routes.js';
@@ -38,6 +39,7 @@ if (sessionMiddleware) {
   app.use('/api', catalogRouter);
   app.use('/api/analytics', analyticsRouter);
   app.use('/api/forecast', forecastRouter);
+  app.use('/api/assistant', assistantRouter);
   app.use('/api/alerts', alertRouter);
   app.use('/api/products', productRouter);
   app.use('/api/sales', salesRouter);

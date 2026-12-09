@@ -1,4 +1,4 @@
-import api from './api.js'
+import api, { getApiErrorMessage } from './api.js'
 
 function localDateBoundary(value, endOfDay) {
   if (!value) return undefined
@@ -33,25 +33,10 @@ export async function createSale(sale) {
 }
 
 export function getSalesApiErrorMessage(error) {
-  const response = error.response
-  if (response?.data?.message) {
-    const { errors, available_quantity: available, requested_quantity: requested } =
-      response.data
-    const validationDetails = errors
-      ? Object.entries(errors)
-        .map(([field, message]) => `${field}: ${message}`)
-        .join(' ')
-      : ''
-    const stockDetails = available !== undefined && requested !== undefined
-      ? ` Available: ${available}; requested: ${requested}.`
-      : ''
-    return `${response.data.message}${validationDetails ? ` ${validationDetails}` : ''}${stockDetails}`
-  }
-  if (error.code === 'ECONNABORTED') {
-    return 'The sales service took too long to respond. Please try again.'
-  }
-  if (!response) {
-    return 'Unable to reach the sales service. Check the API URL and backend status.'
-  }
-  return 'The sales request could not be completed. Please try again.'
+  const available = error.response?.data?.available_quantity
+  const requested = error.response?.data?.requested_quantity
+  const stockDetails = available !== undefined && requested !== undefined
+    ? ` Available: ${available}; requested: ${requested}.`
+    : ''
+  return `${getApiErrorMessage(error)}${stockDetails}`
 }

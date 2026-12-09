@@ -23,9 +23,12 @@ import {
   getSalesApiErrorMessage,
   listSales,
 } from '../services/salesApi.js'
+import {
+  apiBaseUrl,
+  apiConfigurationError,
+} from '../services/api.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() ?? ''
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 const PAGE_SIZE = 10
 const EMPTY_FILTERS = { startDate: '', endDate: '' }
@@ -218,7 +221,7 @@ function SalesPage({ page }) {
   const [dateInputs, setDateInputs] = useState(EMPTY_FILTERS)
   const [activeFilters, setActiveFilters] = useState(EMPTY_FILTERS)
 
-  const configured = Boolean(API_BASE_URL && isValidBusinessId(BUSINESS_ID))
+  const configured = Boolean(apiBaseUrl && isValidBusinessId(BUSINESS_ID))
 
   const loadPage = useCallback(async (targetPage, filters, includeProducts = false) => {
     setLoading(true)
@@ -421,7 +424,11 @@ function SalesPage({ page }) {
 
       {!configured && (
         <Notice>
-          Sign in with an authorized business workspace to load sales and products.
+          {!BUSINESS_ID
+            ? 'Sign in with an authorized business workspace to load sales and products.'
+            : !apiBaseUrl
+              ? apiConfigurationError.message
+              : 'The selected business workspace ID is invalid.'}
         </Notice>
       )}
       {success && <Notice variant="success">{success}</Notice>}

@@ -159,6 +159,18 @@ async function verifyInventoryApi() {
     assert.equal(productCreated.status, 201);
     const crudProductId = productCreated.body.data.id;
     assert.equal(productCreated.body.data.name, 'API CRUD verification');
+    const productList = await request(
+      'GET',
+      `/products?business_id=${businessId}`,
+    );
+    assert.equal(productList.status, 200);
+    assert.ok(productList.body.data.some((product) => product.id === crudProductId));
+    const productDetail = await request(
+      'GET',
+      `/products/${crudProductId}?business_id=${businessId}`,
+    );
+    assert.equal(productDetail.status, 200);
+    assert.equal(productDetail.body.data.id, crudProductId);
 
     const productUpdated = await request(
       'PUT',
@@ -182,7 +194,10 @@ async function verifyInventoryApi() {
     const movementProduct = await request(
       'POST',
       '/products',
-      productInput(`api-${randomUUID()}`, 'API movement verification'),
+      {
+        ...productInput(`api-${randomUUID()}`, 'API movement verification'),
+        reorder_level: '5',
+      },
     );
     assert.equal(movementProduct.status, 201);
     const movementProductId = movementProduct.body.data.id;
@@ -196,6 +211,44 @@ async function verifyInventoryApi() {
     });
     assert.equal(stockIn.status, 201);
     assert.equal(Number(stockIn.body.stock.updated_quantity), 4);
+    const movementId = stockIn.body.data.id;
+    const movementList = await request(
+      'GET',
+      `/stock-movements?business_id=${businessId}`,
+    );
+    assert.equal(movementList.status, 200);
+    assert.ok(movementList.body.data.some((movement) => movement.id === movementId));
+    const movementDetail = await request(
+      'GET',
+      `/stock-movements/${movementId}?business_id=${businessId}`,
+    );
+    assert.equal(movementDetail.status, 200);
+    assert.equal(movementDetail.body.data.id, movementId);
+    const productMovements = await request(
+      'GET',
+      `/products/${movementProductId}/stock-movements?business_id=${businessId}`,
+    );
+    assert.equal(productMovements.status, 200);
+    assert.ok(productMovements.body.data.some((movement) => movement.id === movementId));
+
+    const lowStockAlerts = await request(
+      'GET',
+      `/alerts/low-stock?business_id=${businessId}`,
+    );
+    assert.equal(lowStockAlerts.status, 200);
+    assert.ok(lowStockAlerts.body.data.some((product) => product.id === movementProductId));
+    const productAlert = await request(
+      'GET',
+      `/alerts/${movementProductId}?business_id=${businessId}`,
+    );
+    assert.equal(productAlert.status, 200);
+    assert.equal(productAlert.body.data.status, 'LOW_STOCK');
+    const alertSummary = await request(
+      'GET',
+      `/alerts/summary?business_id=${businessId}`,
+    );
+    assert.equal(alertSummary.status, 200);
+    assert.equal(alertSummary.body.data.total_low_stock_products, 1);
 
     const stockOut = await request('POST', '/stock-movements', {
       business_id: businessId,
@@ -206,6 +259,12 @@ async function verifyInventoryApi() {
     });
     assert.equal(stockOut.status, 201);
     assert.equal(Number(stockOut.body.stock.updated_quantity), 0);
+    const outOfStockAlerts = await request(
+      'GET',
+      `/alerts/out-of-stock?business_id=${businessId}`,
+    );
+    assert.equal(outOfStockAlerts.status, 200);
+    assert.ok(outOfStockAlerts.body.data.some((product) => product.id === movementProductId));
 
     const insufficientStock = await request('POST', '/stock-movements', {
       business_id: businessId,
@@ -225,7 +284,7 @@ async function verifyInventoryApi() {
     assert.equal(fixtureCheck.rowCount, 0);
 
     console.log(
-      'Inventory API verification passed: category/supplier lookups, product create/update/delete, stock-in/out, and insufficient-stock rejection.',
+      'Inventory API verification passed: catalog, product CRUD/read, stock-movement reads/writes, alert endpoints, and insufficient-stock rejection.',
     );
     console.log('All fixture records were rolled back.');
   } finally {

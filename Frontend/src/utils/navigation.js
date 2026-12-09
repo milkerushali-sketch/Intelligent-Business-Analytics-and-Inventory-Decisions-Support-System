@@ -51,7 +51,7 @@ export const MODULE_PAGES = [
     path: 'ai-assistant',
     title: 'AI Business Assistant',
     description:
-      'A planned assistant experience for exploring business questions and operational context.',
+      'Ask questions grounded in your authorized inventory, sales, and forecast data.',
     icon: Bot,
   },
   {

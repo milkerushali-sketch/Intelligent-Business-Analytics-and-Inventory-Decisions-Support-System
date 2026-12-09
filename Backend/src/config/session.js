@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import connectPgSimple from 'connect-pg-simple';
 import session from 'express-session';
 import { env } from './env.js';
@@ -13,8 +12,7 @@ export const sessionCookieOptions = {
   maxAge: 8 * 60 * 60 * 1000,
 };
 
-const sessionSecret = env.sessionSecret
-  || (env.nodeEnv === 'production' ? '' : randomBytes(64).toString('hex'));
+const sessionSecret = env.sessionSecret;
 const sessionSecretIsValid = Buffer.byteLength(sessionSecret) >= 32;
 const PgSessionStore = connectPgSimple(session);
 

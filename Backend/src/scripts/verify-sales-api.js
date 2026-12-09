@@ -229,6 +229,14 @@ async function verifySalesApi() {
     });
     assert.equal(secondSale.status, 201);
 
+    const summary = await request(
+      'GET',
+      `/summary?business_id=${firstBusiness.businessId}`,
+    );
+    assert.equal(summary.status, 200);
+    assert.equal(summary.body.data.completed_sales, 2);
+    assert.equal(Number(summary.body.data.total_revenue), 11.5);
+
     const pageOne = await request(
       'GET',
       `/?business_id=${firstBusiness.businessId}&page=1&limit=1`,

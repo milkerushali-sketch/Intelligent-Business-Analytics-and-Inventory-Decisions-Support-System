@@ -4,6 +4,7 @@ import DashboardPage from './pages/DashboardPage.jsx'
 import InventoryPage from './pages/InventoryPage.jsx'
 import SalesPage from './pages/SalesPage.jsx'
 import ForecastingPage from './pages/ForecastingPage.jsx'
+import AIAssistantPage from './pages/AIAssistantPage.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
@@ -32,6 +33,8 @@ function App() {
                   ? <ForecastingPage page={page} />
                   : page.path === 'settings'
                     ? <SettingsPage page={page} />
+                  : page.path === 'ai-assistant'
+                    ? <AIAssistantPage page={page} />
                   : <ModulePage page={page} />
             }
           />
