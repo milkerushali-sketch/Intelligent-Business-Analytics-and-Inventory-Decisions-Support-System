@@ -42,7 +42,20 @@ function sendErrors(res, errors) {
 
 export function validateForecastQuery(req, res, next) {
   const errors = {};
-  const businessId = parseId(req.query.business_id, 'business_id', errors);
+  const suppliedBusinessId =
+    req.query.business_id === undefined
+      ? undefined
+      : parseId(req.query.business_id, 'business_id', errors);
+  const businessId = req.authorizedBusinessId;
+  if (!businessId) {
+    return res.status(403).json({
+      code: 'BUSINESS_ACCESS_DENIED',
+      message: 'Business access is not authorized.',
+    });
+  }
+  if (suppliedBusinessId && suppliedBusinessId !== businessId) {
+    errors.business_id = 'Business access is not authorized.';
+  }
   const horizonDays = parseHorizon(req.query.horizon_days, errors);
   const includeExplanation = parseExplanation(
     req.query.include_explanation,
@@ -57,7 +70,20 @@ export function validateForecastQuery(req, res, next) {
 
 export function validateForecastProduct(req, res, next) {
   const errors = {};
-  const businessId = parseId(req.query.business_id, 'business_id', errors);
+  const suppliedBusinessId =
+    req.query.business_id === undefined
+      ? undefined
+      : parseId(req.query.business_id, 'business_id', errors);
+  const businessId = req.authorizedBusinessId;
+  if (!businessId) {
+    return res.status(403).json({
+      code: 'BUSINESS_ACCESS_DENIED',
+      message: 'Business access is not authorized.',
+    });
+  }
+  if (suppliedBusinessId && suppliedBusinessId !== businessId) {
+    errors.business_id = 'Business access is not authorized.';
+  }
   const productId = parseId(req.params.id, 'product_id', errors);
   const horizonDays = parseHorizon(req.query.horizon_days, errors);
   const includeExplanation = parseExplanation(
@@ -74,7 +100,20 @@ export function validateForecastProduct(req, res, next) {
 
 export function validateForecastTraining(req, res, next) {
   const errors = {};
-  const businessId = parseId(req.body?.business_id, 'business_id', errors);
+  const suppliedBusinessId =
+    req.body?.business_id === undefined
+      ? undefined
+      : parseId(req.body.business_id, 'business_id', errors);
+  const businessId = req.authorizedBusinessId;
+  if (!businessId) {
+    return res.status(403).json({
+      code: 'BUSINESS_ACCESS_DENIED',
+      message: 'Business access is not authorized.',
+    });
+  }
+  if (suppliedBusinessId && suppliedBusinessId !== businessId) {
+    errors.business_id = 'Business access is not authorized.';
+  }
   if (Object.keys(errors).length > 0) return sendErrors(res, errors);
 
   req.businessId = businessId;

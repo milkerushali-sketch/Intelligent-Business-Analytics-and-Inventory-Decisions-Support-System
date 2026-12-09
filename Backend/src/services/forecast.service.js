@@ -460,6 +460,11 @@ export async function getForecastOverview(businessId) {
     (product) => product.readiness === 'sufficient_history',
   ).length;
   const trained = products.filter((product) => product.model_status === 'trained').length;
+  const requiringAttention = products.filter(
+    (product) =>
+      product.readiness !== 'sufficient_history'
+      || product.model_status !== 'trained',
+  ).length;
   return {
     status: products.length === 0
       ? 'no_products'
@@ -472,6 +477,7 @@ export async function getForecastOverview(businessId) {
       total_products: products.length,
       products_with_sufficient_history: sufficient,
       products_with_trained_models: trained,
+      products_requiring_attention: requiringAttention,
       product_demand_days: [...businessData.historySummaries.values()].reduce(
         (total, summary) => total + summary.positive_demand_days,
         0,

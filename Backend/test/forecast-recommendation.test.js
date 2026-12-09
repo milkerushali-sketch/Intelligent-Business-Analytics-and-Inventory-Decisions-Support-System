@@ -87,10 +87,10 @@ test('rejects invalid stock values without returning a negative quantity', () =>
   assert.equal(result.recommended_quantity, null);
 });
 
-test('does not register the unauthenticated recommendation route', () => {
+test('registers the authenticated recommendation route', () => {
   const route = forecastRouter.stack.find(
     (layer) => layer.route?.path === '/recommendations',
   );
 
-  assert.equal(route, undefined);
+  assert.ok(route);
 });

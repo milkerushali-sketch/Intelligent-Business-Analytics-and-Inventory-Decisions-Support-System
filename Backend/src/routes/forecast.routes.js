@@ -3,6 +3,7 @@ import {
   getModelPerformance,
   getOverview,
   getProduct,
+  getRecommendations,
   trainModels,
 } from '../controllers/forecast.controller.js';
 import {
@@ -24,6 +25,11 @@ forecastRouter.get(
   '/model-performance',
   validateForecastQuery,
   getModelPerformance,
+);
+forecastRouter.get(
+  '/recommendations',
+  validateForecastQuery,
+  getRecommendations,
 );
 forecastRouter.post(
   '/train',

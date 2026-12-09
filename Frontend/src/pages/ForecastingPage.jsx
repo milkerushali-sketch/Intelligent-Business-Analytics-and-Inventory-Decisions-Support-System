@@ -22,6 +22,7 @@ import {
   getForecastModelPerformance,
   getForecastOverview,
   getProductForecast,
+  getForecastRecommendations,
 } from '../services/forecastApi.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
 import { useAuth } from '../hooks/useAuth.js'
@@ -78,6 +79,9 @@ function ForecastingPage({ page }) {
   const [overview, setOverview] = useState(null)
   const [performance, setPerformance] = useState(null)
   const [forecast, setForecast] = useState(null)
+  const [recommendations, setRecommendations] = useState(null)
+  const [recommendationsLoading, setRecommendationsLoading] = useState(configured)
+  const [recommendationsError, setRecommendationsError] = useState('')
   const [horizon, setHorizon] = useState(7)
   const [productId, setProductId] = useState('')
   const [loading, setLoading] = useState(configured)
@@ -128,6 +132,22 @@ function ForecastingPage({ page }) {
 
     return () => { active = false }
   }, [configured, BUSINESS_ID, productId, horizon])
+
+  useEffect(() => {
+    let active = true
+    if (!configured) return () => { active = false }
+    getForecastRecommendations(BUSINESS_ID, horizon)
+      .then((data) => {
+        if (active) setRecommendations(data)
+      })
+      .catch((requestError) => {
+        if (active) setRecommendationsError(getApiErrorMessage(requestError))
+      })
+      .finally(() => {
+        if (active) setRecommendationsLoading(false)
+      })
+    return () => { active = false }
+  }, [configured, BUSINESS_ID, horizon])
 
   const products = overview?.products ?? []
   const chartData = useMemo(() => {
@@ -184,6 +204,8 @@ function ForecastingPage({ page }) {
                 setForecastLoading(Boolean(productId))
                 setForecast(null)
                 setForecastError('')
+                setRecommendationsLoading(true)
+                setRecommendationsError('')
                 setHorizon(Number(event.target.value))
               }}
             >
@@ -217,7 +239,9 @@ function ForecastingPage({ page }) {
             icon={AlertTriangle}
             label="Requiring attention"
             tone="amber"
-            value="Unavailable"
+            value={loading
+              ? '…'
+              : (overview?.summary.products_requiring_attention ?? '0')}
           />
         </div>
 
@@ -428,12 +452,56 @@ function ForecastingPage({ page }) {
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-900">Inventory recommendations</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Recommendations remain disabled until authenticated business-membership checks are available.
+            Based on authorized business inventory and validated forecast results only.
           </p>
         </div>
-        <p className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
-          Sales history has unverified gaps and no model was trained, so forecast demand and order quantities are unavailable.
-        </p>
+        {recommendationsLoading ? (
+          <p className="text-sm text-slate-500">Loading inventory recommendations…</p>
+        ) : recommendationsError ? (
+          <p className="rounded-control border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+            {recommendationsError}
+          </p>
+        ) : recommendations?.products.length ? (
+          <div className="grid gap-3 md:grid-cols-2">
+            {recommendations.products.map((item) => (
+              <div
+                key={item.product_id}
+                className="rounded-control border border-border p-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-slate-900">{item.product_name}</p>
+                    <p className="mt-1 text-xs text-slate-500">{item.sku}</p>
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                    {item.recommendation_category}
+                  </span>
+                </div>
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <dt className="text-slate-500">On-hand stock</dt>
+                    <dd className="mt-1 font-semibold text-slate-900">
+                      {formatUnits(item.current_stock)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Predicted demand</dt>
+                    <dd className="mt-1 font-semibold text-slate-900">
+                      {item.predicted_demand === null
+                        ? 'Unavailable'
+                        : `${formatUnits(item.predicted_demand)} units`}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-sm leading-5 text-slate-600">{item.reason}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-control border border-dashed border-border bg-slate-50 px-4 py-3 text-sm text-slate-600" role="status">
+            No inventory recommendations are available until the business has real products and verified forecast results.
+          </p>
+        )}
       </Card>
     </div>
   )

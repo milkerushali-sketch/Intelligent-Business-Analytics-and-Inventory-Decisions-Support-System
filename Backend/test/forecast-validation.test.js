@@ -29,6 +29,7 @@ test('forecast query validates scope, horizon, and explanation option', () => {
       horizon_days: '14',
       include_explanation: 'true',
     },
+    authorizedBusinessId: '21',
   };
   const res = responseRecorder();
   let continued = false;
@@ -47,6 +48,7 @@ test('forecast product rejects unsupported horizons and oversized IDs', () => {
   const req = {
     params: { id: '9223372036854775808' },
     query: { business_id: '21', horizon_days: '8' },
+    authorizedBusinessId: '21',
   };
   const res = responseRecorder();
   let continued = false;
@@ -62,11 +64,29 @@ test('forecast product rejects unsupported horizons and oversized IDs', () => {
 });
 
 test('training request requires a valid business ID', () => {
-  const req = { body: { business_id: '0' } };
+  const req = {
+    body: { business_id: '0' },
+    authorizedBusinessId: '21',
+  };
   const res = responseRecorder();
   let continued = false;
 
   validateForecastTraining(req, res, () => { continued = true; });
+
+  assert.equal(continued, false);
+  assert.equal(res.statusCode, 400);
+  assert.ok(res.body.errors.business_id);
+});
+
+test('forecast validation rejects a business ID outside the authenticated membership', () => {
+  const req = {
+    query: { business_id: '22', horizon_days: '7' },
+    authorizedBusinessId: '21',
+  };
+  const res = responseRecorder();
+  let continued = false;
+
+  validateForecastQuery(req, res, () => { continued = true; });
 
   assert.equal(continued, false);
   assert.equal(res.statusCode, 400);

@@ -34,3 +34,13 @@ export async function getForecastModelPerformance(businessId) {
   })
   return response.data.data
 }
+
+export async function getForecastRecommendations(businessId, horizonDays) {
+  const response = await api.get('/forecast/recommendations', {
+    params: {
+      business_id: businessId,
+      horizon_days: horizonDays,
+    },
+  })
+  return response.data.data
+}
