@@ -47,8 +47,40 @@ function toPagination(pagination, total) {
   };
 }
 
+function getPreviousPeriod(filters) {
+  if (!filters.startDate || !filters.endDate) return null;
+
+  const start = new Date(`${filters.startDate}T00:00:00.000Z`);
+  const end = new Date(`${filters.endDate}T00:00:00.000Z`);
+  const dayMilliseconds = 24 * 60 * 60 * 1000;
+  const dayCount = Math.floor((end.getTime() - start.getTime()) / dayMilliseconds) + 1;
+  const previousEnd = new Date(start.getTime() - dayMilliseconds);
+  const previousStart = new Date(previousEnd.getTime() - (dayCount - 1) * dayMilliseconds);
+  if (previousStart.getUTCFullYear() < 1) return null;
+
+  return {
+    startDate: previousStart.toISOString().slice(0, 10),
+    endDate: previousEnd.toISOString().slice(0, 10),
+  };
+}
+
 export async function getAnalyticsOverview(businessId, filters, queryable = pool) {
   const condition = dateConditions('s', businessId, filters);
+  const previousPeriod = getPreviousPeriod(filters);
+  const previousPeriodQuery = previousPeriod
+    ? `SELECT
+         COUNT(*) FILTER (WHERE status = 'completed') AS completed_sales,
+         COALESCE(
+           SUM(total_amount) FILTER (WHERE status = 'completed'),
+           0
+         ) AS completed_sales_revenue
+       FROM sales s
+       WHERE s.business_id = $1
+         AND s.sale_date >= $2::date - ($3::date - $2::date + 1)
+         AND s.sale_date < $2::date`
+    : `SELECT
+         NULL::bigint AS completed_sales,
+         NULL::numeric AS completed_sales_revenue`;
   const result = await queryable.query(
     `WITH inventory AS (
        SELECT
@@ -75,20 +107,35 @@ export async function getAnalyticsOverview(businessId, filters, queryable = pool
            SUM(total_amount) FILTER (WHERE status = 'completed'),
            0
          ) AS completed_sales_revenue,
-         COALESCE(
-           ROUND(AVG(total_amount) FILTER (WHERE status = 'completed'), 2),
-           0
-         ) AS average_transaction_value
+         ROUND(AVG(total_amount) FILTER (WHERE status = 'completed'), 2)
+           AS average_transaction_value
        FROM sales s
        WHERE ${condition.clause}
-     )
+     ),
+     previous_period_sales AS (${previousPeriodQuery})
      SELECT
        b.currency_code,
        inventory.*,
-       period_sales.*
+       period_sales.*,
+       previous_period_sales.completed_sales AS previous_completed_sales,
+       previous_period_sales.completed_sales_revenue AS previous_completed_sales_revenue,
+       CASE
+         WHEN previous_period_sales.completed_sales > 0
+           AND previous_period_sales.completed_sales_revenue > 0
+         THEN ROUND(
+           (
+             (period_sales.completed_sales_revenue
+               - previous_period_sales.completed_sales_revenue)
+             / previous_period_sales.completed_sales_revenue
+           ) * 100,
+           2
+         )
+         ELSE NULL
+       END AS revenue_growth_percent
      FROM businesses b
      CROSS JOIN inventory
      CROSS JOIN period_sales
+     CROSS JOIN previous_period_sales
      WHERE b.id = $1`,
     condition.values,
   );
@@ -108,6 +155,15 @@ export async function getAnalyticsOverview(businessId, filters, queryable = pool
     completed_sales: Number(row.completed_sales),
     completed_sales_revenue: row.completed_sales_revenue,
     average_transaction_value: row.average_transaction_value,
+    previous_period: previousPeriod
+      ? {
+          start_date: previousPeriod.startDate,
+          end_date: previousPeriod.endDate,
+          completed_sales: Number(row.previous_completed_sales),
+          revenue: row.previous_completed_sales_revenue,
+        }
+      : null,
+    revenue_growth_percent: row.revenue_growth_percent,
     period: {
       start_date: filters.startDate ?? null,
       end_date: filters.endDate ?? null,
@@ -120,7 +176,7 @@ export async function getSalesTrends(businessId, filters, queryable = pool) {
   const granularityPosition = condition.values.length + 1;
   const result = await queryable.query(
     `SELECT
-       DATE_TRUNC($${granularityPosition}::text, s.sale_date) AS period_start,
+       (DATE_TRUNC($${granularityPosition}::text, s.sale_date)::date)::text AS period_start,
        COUNT(*) AS completed_sales,
        SUM(s.total_amount) AS revenue,
        ROUND(AVG(s.total_amount), 2) AS average_transaction_value
@@ -178,7 +234,16 @@ export async function getTopProducts(
          p.sku,
          c.name AS category_name,
          COALESCE(ps.quantity_sold, 0) AS quantity_sold,
-         COALESCE(ps.sales_revenue, 0) AS sales_revenue
+         COALESCE(ps.sales_revenue, 0) AS sales_revenue,
+         CASE
+           WHEN SUM(COALESCE(ps.sales_revenue, 0)) OVER () > 0
+           THEN ROUND(
+             COALESCE(ps.sales_revenue, 0) * 100
+               / SUM(COALESCE(ps.sales_revenue, 0)) OVER (),
+             2
+           )
+           ELSE NULL
+         END AS revenue_contribution_percent
        FROM products p
        JOIN categories c
          ON c.business_id = p.business_id
@@ -216,6 +281,62 @@ export async function getTopProducts(
     ranking_basis: ['fast_moving', 'slow_moving'].includes(filters.sortBy)
       ? 'completed_sale_units'
       : undefined,
+    period: {
+      start_date: filters.startDate ?? null,
+      end_date: filters.endDate ?? null,
+    },
+  };
+}
+
+export async function getCategoryPerformance(
+  businessId,
+  filters,
+  pagination,
+  queryable = pool,
+) {
+  const condition = dateConditions('asi', businessId, filters);
+  const limitPosition = condition.values.length + 1;
+  const offsetPosition = condition.values.length + 2;
+  const [categories, count] = await Promise.all([
+    queryable.query(
+      `WITH category_performance AS (
+         SELECT
+           asi.category_id,
+           asi.category_name,
+           SUM(asi.quantity) AS quantity_sold,
+           SUM(asi.line_total) AS sales_revenue
+         FROM analytics_sale_items_v asi
+         WHERE ${condition.clause}
+         GROUP BY asi.category_id, asi.category_name
+       )
+       SELECT
+         category_id,
+         category_name,
+         quantity_sold,
+         sales_revenue,
+         ROUND(
+           sales_revenue * 100 / NULLIF(SUM(sales_revenue) OVER (), 0),
+           2
+         ) AS revenue_contribution_percent
+       FROM category_performance
+       ORDER BY sales_revenue DESC, quantity_sold DESC, category_id
+       LIMIT $${limitPosition} OFFSET $${offsetPosition}`,
+      [
+        ...condition.values,
+        pagination.limit,
+        (pagination.page - 1) * pagination.limit,
+      ],
+    ),
+    queryable.query(
+      `SELECT COUNT(DISTINCT asi.category_id) AS total
+       FROM analytics_sale_items_v asi
+       WHERE ${condition.clause}`,
+      condition.values,
+    ),
+  ]);
+  return {
+    data: categories.rows,
+    pagination: toPagination(pagination, Number(count.rows[0].total)),
     period: {
       start_date: filters.startDate ?? null,
       end_date: filters.endDate ?? null,
@@ -358,7 +479,7 @@ export async function getStockMovementAnalytics(
     ),
     queryable.query(
       `SELECT
-       DATE_TRUNC($${granularityPosition}::text, sm.movement_date) AS period_start,
+       (DATE_TRUNC($${granularityPosition}::text, sm.movement_date)::date)::text AS period_start,
          COUNT(*) FILTER (WHERE sm.movement_type = 'IN') AS stock_in_movements,
          COUNT(*) FILTER (WHERE sm.movement_type = 'OUT') AS stock_out_movements,
          COALESCE(SUM(sm.quantity) FILTER (WHERE sm.movement_type = 'IN'), 0)

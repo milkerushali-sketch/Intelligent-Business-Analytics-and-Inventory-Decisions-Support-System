@@ -1,10 +1,24 @@
 import {
+  getCategoryPerformance,
   getAnalyticsOverview,
   getInventoryAnalytics,
   getSalesTrends,
   getStockMovementAnalytics,
   getTopProducts,
 } from '../services/analytics.service.js';
+
+export async function getCategoryPerformanceForBusiness(req, res, next) {
+  try {
+    const data = await getCategoryPerformance(
+      req.businessId,
+      req.analyticsFilters,
+      req.pagination,
+    );
+    return res.status(200).json(data);
+  } catch (error) {
+    return next(error);
+  }
+}
 
 export async function getOverview(req, res, next) {
   try {

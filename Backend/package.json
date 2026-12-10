@@ -12,6 +12,7 @@
     "test:inventory-api": "node src/scripts/verify-inventory-api.js",
     "test:sales-api": "node src/scripts/verify-sales-api.js",
     "test:context-apis": "node src/scripts/verify-context-apis.js",
+    "db:seed:demo": "node src/scripts/seed-power-bi-demo.js",
     "db:migrate": "node src/scripts/migrate.js",
     "db:verify": "node src/scripts/verify-schema.js",
     "db:verify:analytics": "node src/scripts/verify-analytics.js"

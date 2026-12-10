@@ -133,6 +133,10 @@ export function validateTopProducts(req, res, next) {
   return validate(req, res, next, { pagination: true, sortBy: true });
 }
 
+export function validateCategoryPerformance(req, res, next) {
+  return validate(req, res, next, { pagination: true });
+}
+
 export function validateInventoryAnalytics(req, res, next) {
   return validate(req, res, next, { pagination: true, status: true });
 }

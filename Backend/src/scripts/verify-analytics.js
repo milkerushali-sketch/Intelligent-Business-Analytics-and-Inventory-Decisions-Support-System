@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { closeDatabasePool, pool } from '../config/database.js';
 import app from '../app.js';
 import {
+  getCategoryPerformance,
   getAnalyticsOverview,
   getInventoryAnalytics,
   getSalesTrends,
@@ -205,6 +206,24 @@ async function verifyAnalytics() {
 
     const dateResult = await client.query('SELECT CURRENT_DATE::text AS today');
     const today = dateResult.rows[0].today;
+    const todayOverview = await getAnalyticsOverview(
+      businessId,
+      { startDate: today, endDate: today },
+      transactionQueryable,
+    );
+    assert.equal(todayOverview.completed_sales, 1);
+    assert.equal(Number(todayOverview.completed_sales_revenue), 50);
+    assert.equal(Number(todayOverview.average_transaction_value), 50);
+    assert.equal(todayOverview.previous_period.completed_sales, 1);
+    assert.equal(Number(todayOverview.previous_period.revenue), 20);
+    assert.equal(Number(todayOverview.revenue_growth_percent), 150);
+    const yesterday = new Date(`${today}T00:00:00.000Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    assert.equal(
+      todayOverview.previous_period.end_date,
+      yesterday.toISOString().slice(0, 10),
+    );
+
     const overview = await getAnalyticsOverview(
       businessId,
       { startDate: null, endDate: null },
@@ -221,6 +240,8 @@ async function verifyAnalytics() {
     assert.equal(overview.completed_sales, 2);
     assert.equal(Number(overview.completed_sales_revenue), 70);
     assert.equal(Number(overview.average_transaction_value), 35);
+    assert.equal(overview.previous_period, null);
+    assert.equal(overview.revenue_growth_percent, null);
 
     const todayTrends = await getSalesTrends(
       businessId,
@@ -228,6 +249,7 @@ async function verifyAnalytics() {
       transactionQueryable,
     );
     assert.equal(todayTrends.data.length, 1);
+    assert.equal(todayTrends.data[0].period_start, today);
     assert.equal(todayTrends.data[0].completed_sales, 1);
     assert.equal(Number(todayTrends.data[0].revenue), 50);
 
@@ -239,8 +261,22 @@ async function verifyAnalytics() {
     );
     assert.equal(topProducts.data[0].product_id, betaId);
     assert.equal(Number(topProducts.data[0].sales_revenue), 40);
+    assert.equal(Number(topProducts.data[0].revenue_contribution_percent), 57.14);
     assert.equal(Number(topProducts.data[1].sales_revenue), 30);
+    assert.equal(Number(topProducts.data[1].revenue_contribution_percent), 42.86);
     assert.equal(Number(topProducts.data[2].sales_revenue), 0);
+
+    const categoryPerformance = await getCategoryPerformance(
+      businessId,
+      { startDate: null, endDate: null },
+      { page: 1, limit: 10 },
+      transactionQueryable,
+    );
+    assert.equal(categoryPerformance.pagination.total, 1);
+    assert.equal(categoryPerformance.data[0].category_name, `analytics-category-${suffix}`);
+    assert.equal(Number(categoryPerformance.data[0].quantity_sold), 4);
+    assert.equal(Number(categoryPerformance.data[0].sales_revenue), 70);
+    assert.equal(Number(categoryPerformance.data[0].revenue_contribution_percent), 100);
 
     const fastMovingProducts = await getTopProducts(
       businessId,
@@ -434,6 +470,8 @@ async function verifyAnalytics() {
     );
     assert.equal(overviewApi.sales_records, 2);
     assert.equal(overviewApi.completed_sales, 1);
+    assert.equal(Number(overviewApi.revenue_growth_percent), 150);
+    assert.equal(overviewApi.previous_period.completed_sales, 1);
 
     const overallOverview = await getApi(`/overview?business_id=${businessId}`);
     assert.equal(overallOverview.status, 200);
@@ -451,6 +489,7 @@ async function verifyAnalytics() {
     assert.equal(monthlyTrends.status, 200);
     assert.equal(monthlyTrends.body.data.granularity, 'month');
     assert.equal(monthlyTrends.body.data.data.length, 1);
+    assert.equal(monthlyTrends.body.data.data[0].period_start, `${today.slice(0, 7)}-01`);
     assert.equal(monthlyTrends.body.data.data[0].completed_sales, 1);
     assert.equal(Number(monthlyTrends.body.data.data[0].revenue), 50);
     assert.equal(Number(monthlyTrends.body.data.data[0].average_transaction_value), 50);
@@ -485,8 +524,22 @@ async function verifyAnalytics() {
     assert.equal(topProductsApi.body.pagination.total, 3);
     assert.equal(topProductsApi.body.data[0].product_id, betaId);
     assert.equal(Number(topProductsApi.body.data[0].sales_revenue), 40);
+    assert.equal(Number(topProductsApi.body.data[0].revenue_contribution_percent), 80);
     assert.equal(Number(topProductsApi.body.data[1].sales_revenue), 10);
+    assert.equal(Number(topProductsApi.body.data[1].revenue_contribution_percent), 20);
     assert.equal(Number(topProductsApi.body.data[2].sales_revenue), 0);
+    const categoryPerformanceApi = await getApi(`/category-performance?${new URLSearchParams({
+      business_id: String(businessId),
+      start_date: today,
+      end_date: today,
+      page: '1',
+      limit: '10',
+    })}`);
+    assert.equal(categoryPerformanceApi.status, 200);
+    assert.equal(categoryPerformanceApi.body.pagination.total, 1);
+    assert.equal(Number(categoryPerformanceApi.body.data[0].quantity_sold), 3);
+    assert.equal(Number(categoryPerformanceApi.body.data[0].sales_revenue), 50);
+    assert.equal(Number(categoryPerformanceApi.body.data[0].revenue_contribution_percent), 100);
     const directProductRevenue = await client.query(
       `SELECT si.product_id, SUM(si.line_total) AS sales_revenue
        FROM sale_items si
@@ -649,6 +702,10 @@ async function verifyAnalytics() {
       `/overview?business_id=${unauthorizedBusinessId}`,
     );
     assert.equal(unauthorizedOverview.status, 403);
+    const unauthorizedCategories = await getApi(
+      `/category-performance?business_id=${unauthorizedBusinessId}`,
+    );
+    assert.equal(unauthorizedCategories.status, 403);
 
     const emptyScope = `business_id=${emptyBusinessId}`;
     const emptyOverview = await getApi(`/overview?${emptyScope}`);
@@ -656,13 +713,31 @@ async function verifyAnalytics() {
     assert.equal(emptyOverview.body.data.total_products, 0);
     assert.equal(emptyOverview.body.data.completed_sales, 0);
     assert.equal(Number(emptyOverview.body.data.completed_sales_revenue), 0);
-    assert.equal(Number(emptyOverview.body.data.average_transaction_value), 0);
+    assert.equal(emptyOverview.body.data.average_transaction_value, null);
+    assert.equal(emptyOverview.body.data.revenue_growth_percent, null);
+    assert.equal(emptyOverview.body.data.previous_period, null);
+
+    const emptyPeriodOverview = await getApi(
+      `/overview?${emptyScope}&start_date=${today}&end_date=${today}`,
+    );
+    assert.equal(emptyPeriodOverview.status, 200);
+    assert.equal(emptyPeriodOverview.body.data.completed_sales, 0);
+    assert.equal(emptyPeriodOverview.body.data.average_transaction_value, null);
+    assert.equal(emptyPeriodOverview.body.data.revenue_growth_percent, null);
+    assert.equal(emptyPeriodOverview.body.data.previous_period.completed_sales, 0);
 
     const emptyTrends = await getApi(
       `/sales-trends?${emptyScope}&granularity=month`,
     );
     assert.equal(emptyTrends.status, 200);
     assert.deepEqual(emptyTrends.body.data.data, []);
+
+    const emptyCategoryPerformance = await getApi(
+      `/category-performance?${emptyScope}`,
+    );
+    assert.equal(emptyCategoryPerformance.status, 200);
+    assert.deepEqual(emptyCategoryPerformance.body.data, []);
+    assert.equal(emptyCategoryPerformance.body.pagination.total, 0);
 
     const emptyTopProducts = await getApi(`/top-products?${emptyScope}`);
     assert.equal(emptyTopProducts.status, 200);
@@ -691,8 +766,10 @@ async function verifyAnalytics() {
     const invalidRequests = [
       { path: '/overview?business_id=not-an-id', expectedStatus: 403 },
       { path: `/overview?business_id=${businessId}&start_date=2026-02-30`, expectedStatus: 400 },
+      { path: `/overview?business_id=${businessId}&start_date=2026-03-02&end_date=2026-03-01`, expectedStatus: 400 },
       { path: `/sales-trends?business_id=${businessId}&granularity=year`, expectedStatus: 400 },
       { path: `/top-products?business_id=${businessId}&sort_by=profit`, expectedStatus: 400 },
+      { path: `/category-performance?business_id=${businessId}&limit=101`, expectedStatus: 400 },
       {
         path: `/top-products?business_id=${businessId}&sort_by=${encodeURIComponent("slow_moving' OR '1'='1")}`,
         expectedStatus: 400,

@@ -53,6 +53,7 @@ function initialDateRange() {
 }
 
 function formatCurrency(value) {
+  if (value === null || value === undefined || value === '') return '—'
   if (!Number.isFinite(Number(value))) return '—'
   const amount = new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: 2,

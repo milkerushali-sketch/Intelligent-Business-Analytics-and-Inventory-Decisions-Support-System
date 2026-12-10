@@ -1,7 +1,11 @@
+import bcrypt from 'bcryptjs';
 import { closeDatabasePool, pool } from '../config/database.js';
 
 const businessName = 'Power BI Sample Business';
 const businessMarker = 'power-bi-sample@sample.invalid';
+const demoEmail = 'demo@inventory.local';
+const demoPassword = 'DemoInventory2026!';
+const localDatabaseHosts = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const productDefinitions = [
   { sku: 'PBI-BEV-001', name: 'Spring Water 1L', category: 'Beverages', supplier: 'Northstar Foods', purchase: 12, selling: 20, reorder: 24 },
   { sku: 'PBI-BEV-002', name: 'Orange Juice 1L', category: 'Beverages', supplier: 'Northstar Foods', purchase: 55, selling: 79, reorder: 20 },
@@ -53,6 +57,69 @@ async function insertRows(client, table, columns, rows) {
   return result.rows;
 }
 
+async function ensureDemoAccount(client, businessId) {
+  const existingUser = await client.query(
+    'SELECT id, is_active FROM app_users WHERE email = $1',
+    [demoEmail],
+  );
+
+  if (existingUser.rowCount > 0) {
+    const membership = await client.query(
+      `SELECT is_active
+       FROM business_memberships
+       WHERE user_id = $1 AND business_id = $2`,
+      [existingUser.rows[0].id, businessId],
+    );
+    if (membership.rowCount === 0 || !membership.rows[0].is_active || !existingUser.rows[0].is_active) {
+      throw new Error(
+        'The demo login already exists without an active membership to the sample business; refusing to change access.',
+      );
+    }
+    return false;
+  }
+
+  const passwordHash = await bcrypt.hash(demoPassword, 12);
+  const user = await client.query(
+    `INSERT INTO app_users (email, password_hash)
+     VALUES ($1, $2)
+     RETURNING id`,
+    [demoEmail, passwordHash],
+  );
+  await client.query(
+    `INSERT INTO business_memberships (user_id, business_id, role)
+     VALUES ($1, $2, 'owner')`,
+    [user.rows[0].id, businessId],
+  );
+  return true;
+}
+
+function logDemoAccount(created) {
+  if (created) {
+    console.log(`Created local demo login: ${demoEmail} / ${demoPassword}`);
+  } else {
+    console.log(`Local demo login already has access: ${demoEmail} (password unchanged).`);
+  }
+}
+
+function assertLocalDemoEnvironment() {
+  if ((process.env.NODE_ENV ?? 'development') !== 'development') {
+    throw new Error('The local demo seed is only allowed when NODE_ENV=development.');
+  }
+  if (!process.env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is not configured.');
+  }
+
+  let databaseHost;
+  try {
+    databaseHost = new URL(process.env.DATABASE_URL).hostname.toLowerCase();
+  } catch {
+    throw new Error('DATABASE_URL must be a valid local PostgreSQL URL.');
+  }
+  if (!localDatabaseHosts.has(databaseHost)) {
+    throw new Error('The local demo seed only supports a localhost PostgreSQL database.');
+  }
+}
+
 function createRandom(seed) {
   let state = seed >>> 0;
   return () => {
@@ -72,6 +139,7 @@ function timestampForDay(day, random) {
 }
 
 async function seedPowerBiDemo() {
+  assertLocalDemoEnvironment();
   if (!pool) throw new Error('DATABASE_URL is not configured.');
 
   const client = await pool.connect();
@@ -99,9 +167,11 @@ async function seedPowerBiDemo() {
         [businessId],
       );
       if (Number(existingData.rows[0].products) > 0 || Number(existingData.rows[0].sales) > 0) {
+        const demoAccountCreated = await ensureDemoAccount(client, businessId);
         await client.query('COMMIT');
         transactionStarted = false;
         console.log('Power BI sample data is already present; no changes made.');
+        logDemoAccount(demoAccountCreated);
         return;
       }
     } else {
@@ -122,6 +192,8 @@ async function seedPowerBiDemo() {
       );
       businessId = createdBusiness.rows[0].id;
     }
+
+    const demoAccountCreated = await ensureDemoAccount(client, businessId);
 
     const categories = await insertRows(
       client,
@@ -336,6 +408,7 @@ async function seedPowerBiDemo() {
     console.log(
       `Loaded Power BI sample data: business ${businessId}, ${products.length} products, ${sales.length} sales, ${itemsToInsert.length} sale items, and ${stockMovements.length + completedItems.length + closingAdjustments.length} stock movements.`,
     );
+    logDemoAccount(demoAccountCreated);
   } catch (error) {
     if (transactionStarted) {
       try {

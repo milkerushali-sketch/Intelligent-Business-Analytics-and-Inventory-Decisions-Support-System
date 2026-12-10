@@ -37,7 +37,7 @@ export const MODULE_PAGES = [
     path: 'analytics',
     title: 'Analytics',
     description:
-      'A future home for business performance insights and useful, decision-ready reporting.',
+      'Explore verified sales, product performance, inventory health, and stock movement for your business.',
     icon: BarChart3,
   },
   {

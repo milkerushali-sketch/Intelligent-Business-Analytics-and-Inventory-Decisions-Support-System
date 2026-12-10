@@ -11,12 +11,19 @@ read-only PostgreSQL account. Prefer **Import** mode for the operational
 dataset unless the deployment has a specific DirectQuery requirement.
 
 For a local development database that needs example records, run
-`node src/scripts/seed-power-bi-demo.js` from the `Backend` directory. This
-creates a separate **Power BI Sample Business** with synthetic INR sales,
-inventory, product, supplier, and stock-movement records spanning the past
-year. It does not modify existing businesses, and rerunning it skips the
-already-loaded sample business. Filter the report to that business when
-exploring the data. Do not run this sample-data loader against production.
+`npm run db:migrate` and then `npm run db:seed:demo` from the `Backend`
+directory. This creates a separate **Power BI Sample Business** with synthetic
+INR sales, inventory, product, supplier, and stock-movement records spanning
+the past year, plus a local demo login:
+
+- Email: `demo@inventory.local`
+- Password: `DemoInventory2026!`
+
+The login is granted owner access to only the sample business. Rerunning the
+seed skips already-loaded data and does not reset an existing demo password or
+modify existing businesses. This demo password is public and must never be
+used outside a local development database. The seed refuses to run unless
+`NODE_ENV=development` and `DATABASE_URL` targets a localhost PostgreSQL host.
 
 The backend migrations add read-only reporting views in the current database
 schema. Migration `003_analytics_views.sql` adds the fact/snapshot views and
@@ -119,3 +126,34 @@ double-counting.
 Power BI Desktop connection, credentials, refresh, and report visuals must be
 configured and verified in the target Power BI environment; this repository
 does not contain a PBIX file or database credentials.
+
+## Power BI Embedded status
+
+The application does not currently embed Power BI reports. The native React
+analytics dashboard uses the authenticated backend APIs and works without a
+Power BI workspace.
+
+Before adding an embedded report, configure and verify all of the following:
+
+- Choose **embed for your customers** for an application-managed experience,
+  or **embed for your organization** if every viewer signs in with a Power BI
+  identity. The authentication and token flows differ.
+- For an application-managed experience, register a Microsoft Entra
+  application/service principal, enable service-principal access in the Power
+  BI tenant settings, and grant that principal access to the target workspace.
+- Publish the report and semantic model to a workspace assigned to capacity
+  that supports embedding, and confirm the applicable Power BI licensing.
+- Record the tenant, application, workspace, report, semantic-model, and embed
+  URL identifiers. Keep any client secret or certificate private in the
+  backend deployment's secret store; never put it in Vite environment
+  variables or browser code.
+- Implement a backend embed-configuration endpoint that requires the existing
+  authenticated session and active business membership, then issues a
+  short-lived embed token limited to the intended report and semantic model.
+- Define and verify business-level row-level security in the semantic model,
+  and pass a server-derived effective identity/business scope when generating
+  the token. The shared SQL reporting views do not enforce row-level security
+  by themselves.
+- Add the frontend embed client only after the backend token flow and
+  cross-business isolation have been tested. Do not treat a frontend-supplied
+  business ID as authorization.
