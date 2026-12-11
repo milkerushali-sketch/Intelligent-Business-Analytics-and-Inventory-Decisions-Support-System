@@ -35,6 +35,7 @@ import {
 } from '../services/api.js'
 import { getApiErrorMessage } from '../services/inventoryApi.js'
 import { useAuth } from '../hooks/useAuth.js'
+import heroImage from '../assets/hero.png'
 
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
 
@@ -189,13 +190,12 @@ function DashboardPage() {
             aria-hidden="true"
             className="relative hidden h-[220px] items-center justify-center overflow-hidden rounded-card bg-brand-50/70 sm:flex"
           >
-            <span className="absolute size-48 rounded-full border border-brand-100" />
-            <span className="absolute size-36 rounded-full border border-brand-100" />
-            <span className="absolute left-[24%] top-[22%] size-2.5 rounded-full bg-accent-400" />
-            <span className="absolute bottom-[22%] right-[22%] size-3 rounded-full bg-brand-400" />
-            <span className="relative inline-flex size-24 items-center justify-center rounded-card border border-brand-100 bg-white text-brand-700 shadow-card">
-              <Boxes size={42} strokeWidth={1.6} />
-            </span>
+            <img
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+              src={heroImage}
+            />
+            <span className="absolute inset-0 bg-gradient-to-r from-white/20 via-transparent to-slate-950/10" />
           </div>
         </div>
       </Card>
