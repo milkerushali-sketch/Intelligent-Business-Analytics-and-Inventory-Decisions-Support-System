@@ -16,6 +16,6 @@ export async function sendAssistantMessage(
     business_id: businessId,
     question,
     history,
-  })
+  }, { timeout: 55000 })
   return response.data.data
 }

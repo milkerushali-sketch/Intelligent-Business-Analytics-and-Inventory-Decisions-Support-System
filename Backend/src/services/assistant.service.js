@@ -15,10 +15,11 @@ import {
   getForecastRecommendations,
 } from './forecast.service.js';
 import { getSalesSummary } from './sales.service.js';
+import { getWatsonxStatus } from './watsonx.service.js';
 import {
-  answerBusinessQuestion,
-  getWatsonxStatus,
-} from './watsonx.service.js';
+  answerWithAssistantProvider,
+  getOpenAIStatus,
+} from './ai-provider.service.js';
 
 const PRODUCT_PAGE = { page: 1, limit: 20 };
 const ALERT_PAGE = { page: 1, limit: 10 };
@@ -249,9 +250,13 @@ const loadBusinessContext = createBusinessContextLoader();
 
 export function getAssistantStatus() {
   const status = getWatsonxStatus();
+  const fallbackStatus = getOpenAIStatus();
   return {
     status,
-    available: status === 'available',
+    available: status === 'available' || fallbackStatus === 'available',
+    primaryAvailable: status === 'available',
+    fallbackConfigured: fallbackStatus === 'available',
+    fallbackStatus,
   };
 }
 
@@ -259,20 +264,24 @@ export async function answerAssistantQuestion({
   businessId,
   question,
   history = [],
+  requestId,
+  signal,
 }) {
   const integration = getAssistantStatus();
   if (!integration.available) return { status: integration.status };
 
   const context = await loadBusinessContext(businessId);
   if (!context) return null;
-  const answer = await answerBusinessQuestion({
+  const result = await answerWithAssistantProvider({
     question,
     history: history.slice(-MAX_CONTEXT_HISTORY),
     context,
-  });
+  }, { requestId, signal });
   return {
     status: 'answered',
-    answer,
+    answer: result.answer,
+    provider: result.provider,
+    fallbackUsed: result.fallbackUsed,
     context_as_of: context.as_of_date,
   };
 }

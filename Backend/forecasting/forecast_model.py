@@ -2,6 +2,7 @@ import json
 import math
 import os
 import sys
+import uuid
 from datetime import timedelta
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 
-MODEL_VERSION = "daily-demand-v1"
+MODEL_VERSION = "daily-demand-v2-verified-coverage"
 MIN_HISTORY_DAYS = 56
 MIN_POSITIVE_DEMAND_DAYS = 8
 MIN_TRAIN_SAMPLES = 21
@@ -53,23 +54,12 @@ def load_metadata(business_id, product_id):
         return json.load(file)
 
 
-def normalize_history(records, as_of_date=None):
-    if not records:
-        return None, {
-            "first_date": None,
-            "last_date": None,
-            "last_sale_date": None,
-            "as_of_date": as_of_date,
-            "calendar_days": 0,
-            "positive_demand_days": 0,
-            "valid_records": 0,
-            "invalid_records": 0,
-        }
-
-    frame = pd.DataFrame(records)
-    required = {"sale_date", "quantity_sold"}
-    if not required.issubset(frame.columns):
+def normalize_history(records, as_of_date=None, verified_coverage_dates=None):
+    frame = pd.DataFrame(records or [])
+    if not frame.empty and not {"sale_date", "quantity_sold"}.issubset(frame.columns):
         raise ValueError("History records must include sale_date and quantity_sold.")
+    if frame.empty:
+        frame = pd.DataFrame(columns=["sale_date", "quantity_sold"])
 
     frame["sale_date"] = pd.to_datetime(
         frame["sale_date"],
@@ -88,42 +78,101 @@ def normalize_history(records, as_of_date=None):
     )
     invalid_records = int((~valid).sum())
     frame = frame.loc[valid, ["sale_date", "quantity_sold"]]
-    if frame.empty:
-        return None, {
-            "first_date": None,
-            "last_date": None,
-            "last_sale_date": None,
-            "as_of_date": as_of_date,
-            "calendar_days": 0,
-            "positive_demand_days": 0,
-            "valid_records": 0,
-            "invalid_records": invalid_records,
-        }
+    observed = frame.groupby("sale_date")["quantity_sold"].sum().sort_index()
 
-    daily = frame.groupby("sale_date")["quantity_sold"].sum().sort_index()
-    last_sale_date = daily.index.max()
-    parsed_as_of_date = pd.to_datetime(
-        as_of_date,
-        errors="coerce",
-        utc=True,
+    coverage_dates = set()
+    invalid_coverage_dates = 0
+    for value in verified_coverage_dates or []:
+        parsed_date = pd.to_datetime(value, errors="coerce", utc=True)
+        if pd.isna(parsed_date):
+            invalid_coverage_dates += 1
+            continue
+        coverage_dates.add(parsed_date.tz_convert(None).normalize())
+
+    observed_first = observed.index.min() if not observed.empty else None
+    observed_last = observed.index.max() if not observed.empty else None
+    latest_verified = max(coverage_dates) if coverage_dates else None
+    first_verified = min(coverage_dates) if coverage_dates else None
+    latest_verified_sale = max(
+        (day for day in observed.index if day in coverage_dates),
+        default=None,
     )
-    if pd.notna(parsed_as_of_date):
-        parsed_as_of_date = parsed_as_of_date.tz_convert(None).normalize()
-        series_end = max(last_sale_date, parsed_as_of_date)
-    else:
-        series_end = last_sale_date
-    date_range = pd.date_range(daily.index.min(), series_end, freq="D")
-    daily = daily.reindex(date_range, fill_value=0.0).astype(float)
+    expected_dates = (
+        pd.date_range(first_verified, latest_verified, freq="D")
+        if coverage_dates
+        else pd.DatetimeIndex([])
+    )
+    coverage_complete = (
+        bool(coverage_dates)
+        and invalid_coverage_dates == 0
+        and invalid_records == 0
+        and len(expected_dates) == len(coverage_dates)
+    )
+    coverage_status = (
+        "untracked"
+        if not coverage_dates
+        else "verified"
+        if coverage_complete
+        else "incomplete"
+    )
+    verified_observed = observed[observed.index.isin(coverage_dates)]
     stats = {
-        "first_date": daily.index.min().date().isoformat(),
-        "last_date": daily.index.max().date().isoformat(),
-        "last_sale_date": last_sale_date.date().isoformat(),
-        "as_of_date": daily.index.max().date().isoformat(),
-        "calendar_days": int(len(daily)),
-        "positive_demand_days": int((daily > 0).sum()),
+        "first_date": (
+            first_verified.date().isoformat()
+            if coverage_complete
+            else observed_first.date().isoformat()
+            if observed_first is not None
+            else None
+        ),
+        "last_date": (
+            latest_verified.date().isoformat()
+            if coverage_complete
+            else observed_last.date().isoformat()
+            if observed_last is not None
+            else None
+        ),
+        "last_sale_date": (
+            observed_last.date().isoformat()
+            if observed_last is not None
+            else None
+        ),
+        "last_verified_sale_date": (
+            latest_verified_sale.date().isoformat()
+            if latest_verified_sale is not None
+            else None
+        ),
+        "as_of_date": (
+            latest_verified.date().isoformat()
+            if coverage_complete
+            else as_of_date
+        ),
+        "latest_verified_date": (
+            latest_verified.date().isoformat()
+            if latest_verified is not None
+            else None
+        ),
+        "coverage_status": coverage_status,
+        "calendar_days": int(len(coverage_dates)),
+        "verified_calendar_days": int(len(coverage_dates)),
+        "observed_sale_days": int(len(observed)),
+        "positive_demand_days": int((verified_observed > 0).sum()),
+        "unverified_sale_days": int(
+            len(observed.index.difference(coverage_dates))
+        ),
+        "uncovered_sales_after_latest_verified": int(
+            sum(day > latest_verified for day in observed.index)
+            if latest_verified is not None
+            else 0
+        ),
         "valid_records": int(len(frame)),
         "invalid_records": invalid_records,
+        "invalid_coverage_dates": invalid_coverage_dates,
     }
+
+    if not coverage_complete:
+        return None, stats
+
+    daily = observed.reindex(expected_dates, fill_value=0.0).astype(float)
     return daily, stats
 
 
@@ -166,22 +215,61 @@ def rolling_baseline(daily, target_indices):
 
 
 def calculate_metrics(actual, predicted):
+    actual = np.asarray(actual, dtype=float)
     predicted = np.maximum(0, np.asarray(predicted, dtype=float))
+    if (
+        actual.ndim != 1
+        or predicted.ndim != 1
+        or actual.size == 0
+        or actual.shape != predicted.shape
+        or not np.isfinite(actual).all()
+        or not np.isfinite(predicted).all()
+        or (actual < 0).any()
+    ):
+        raise ValueError("Evaluation observations must be finite, non-negative, and aligned.")
+
+    nonzero_actual = actual != 0
+    mape = (
+        float(
+            np.mean(
+                np.abs(
+                    (actual[nonzero_actual] - predicted[nonzero_actual])
+                    / actual[nonzero_actual]
+                )
+            ) * 100
+        )
+        if nonzero_actual.any()
+        else None
+    )
     return {
         "mae": float(mean_absolute_error(actual, predicted)),
         "rmse": float(np.sqrt(mean_squared_error(actual, predicted))),
+        "mape": mape,
+        "mape_observations": int(nonzero_actual.sum()),
     }
 
 
 def history_requirements(stats):
     reasons = []
+    if stats.get("coverage_status") != "verified":
+        reasons.append(
+            "Daily sales coverage is not verified; missing dates cannot be used as zero demand."
+        )
+    if stats.get("invalid_records", 0) > 0:
+        reasons.append(
+            "Invalid sales observations must be corrected before training."
+        )
+    if stats.get("uncovered_sales_after_latest_verified", 0) > 0:
+        reasons.append(
+            "Completed sales exist after the latest verified coverage date; reconcile coverage before training."
+        )
     if stats["calendar_days"] < MIN_HISTORY_DAYS:
         reasons.append(
-            f"At least {MIN_HISTORY_DAYS} calendar days from the first completed sale through the database date are required."
+            f"At least {MIN_HISTORY_DAYS} verified calendar days are required."
         )
     if stats["positive_demand_days"] < MIN_POSITIVE_DEMAND_DAYS:
         reasons.append(
-            f"At least {MIN_POSITIVE_DEMAND_DAYS} days with positive demand are required."
+            f"At least {MIN_POSITIVE_DEMAND_DAYS} verified days with positive demand are required."
         )
     return reasons
 
@@ -203,8 +291,34 @@ def save_metadata(business_id, product_id, metadata, estimator=None):
     temporary_metadata_path.replace(destination)
 
 
-def train_product(product, history, as_of_date=None):
-    daily, stats = normalize_history(history, as_of_date)
+def chronological_split(
+    target_indices,
+    validation_size=EVALUATION_HORIZON_DAYS,
+    test_size=EVALUATION_HORIZON_DAYS,
+    min_train_samples=MIN_TRAIN_SAMPLES,
+):
+    train_end = len(target_indices) - validation_size - test_size
+    if train_end < min_train_samples:
+        return None
+    validation_end = train_end + validation_size
+    return {
+        "train": target_indices[:train_end],
+        "validation": target_indices[train_end:validation_end],
+        "test": target_indices[validation_end:],
+    }
+
+
+def train_product(
+    product,
+    history,
+    as_of_date=None,
+    verified_coverage_dates=None,
+):
+    daily, stats = normalize_history(
+        history,
+        as_of_date,
+        verified_coverage_dates,
+    )
     result = {
         "product_id": str(product["product_id"]),
         "product_name": product.get("product_name"),
@@ -212,19 +326,26 @@ def train_product(product, history, as_of_date=None):
     }
     reasons = history_requirements(stats)
     if daily is None or reasons:
-        return {**result, "status": "insufficient_history", "reasons": reasons}
+        status = (
+            "incomplete_data_coverage"
+            if (
+                stats["coverage_status"] != "verified"
+                or stats["uncovered_sales_after_latest_verified"] > 0
+            )
+            else "insufficient_history"
+        )
+        return {**result, "status": status, "reasons": reasons}
 
     features, targets, target_indices = build_feature_frame(daily)
-    validation_size = EVALUATION_HORIZON_DAYS
-    test_size = EVALUATION_HORIZON_DAYS
-    train_end = len(targets) - validation_size - test_size
-    if train_end < MIN_TRAIN_SAMPLES:
+    split = chronological_split(target_indices)
+    if split is None:
         reasons.append(
             f"At least {MIN_TRAIN_SAMPLES} chronological training samples are required."
         )
         return {**result, "status": "insufficient_history", "reasons": reasons}
 
-    validation_end = train_end + validation_size
+    train_end = len(split["train"])
+    validation_end = train_end + len(split["validation"])
     baseline_validation = rolling_baseline(
         daily,
         target_indices[train_end:validation_end],
@@ -296,14 +417,23 @@ def train_product(product, history, as_of_date=None):
 
     metadata = {
         "model_version": MODEL_VERSION,
+        "training_run_id": str(uuid.uuid4()),
         "business_id": str(product["business_id"]),
         "product_id": str(product["product_id"]),
         "algorithm": selected_algorithm,
+        "coverage_status": stats["coverage_status"],
+        "verified_coverage_from": stats["first_date"],
+        "latest_verified_coverage_date": stats["latest_verified_date"],
         "trained_at": pd.Timestamp.now(tz="UTC").isoformat(),
         "training_data_from": stats["first_date"],
-        "training_data_through": stats["last_date"],
+        "training_data_through": daily.index[
+            target_indices[validation_end - 1]
+        ].date().isoformat(),
+        "evaluation_test_from": daily.index[test_indices[0]].date().isoformat(),
+        "evaluation_test_through": daily.index[test_indices[-1]].date().isoformat(),
+        "evaluation_method": "chronological_rolling_one_day_ahead",
         "training_as_of_date": stats["as_of_date"],
-        "last_completed_sale_date": stats["last_sale_date"],
+        "last_completed_sale_date": stats["last_verified_sale_date"],
         "history_days": stats["calendar_days"],
         "positive_demand_days": stats["positive_demand_days"],
         "evaluation_horizon_days": EVALUATION_HORIZON_DAYS,
@@ -336,24 +466,45 @@ def forecast_product(
     history,
     horizon_days,
     as_of_date=None,
+    verified_coverage_dates=None,
 ):
     if horizon_days not in SUPPORTED_HORIZONS:
         raise ValueError("horizon_days must be one of 7, 14, or 30.")
 
-    daily, stats = normalize_history(history, as_of_date)
+    daily, stats = normalize_history(
+        history,
+        as_of_date,
+        verified_coverage_dates,
+    )
     base = {
         "product_id": str(product["product_id"]),
+        "coverage_status": stats["coverage_status"],
+        "latest_verified_coverage_date": stats["latest_verified_date"],
         "history": stats,
         "historical": [],
         "forecast": [],
     }
     reasons = history_requirements(stats)
     if daily is None or reasons:
-        return {**base, "status": "insufficient_history", "reasons": reasons}
+        status = (
+            "incomplete_data_coverage"
+            if (
+                stats["coverage_status"] != "verified"
+                or stats["uncovered_sales_after_latest_verified"] > 0
+            )
+            else "insufficient_history"
+        )
+        return {**base, "status": status, "reasons": reasons}
 
     metadata = load_metadata(business_id, product["product_id"])
     if not metadata:
         return {**base, "status": "model_not_trained"}
+    if (
+        metadata.get("coverage_status") != "verified"
+        or metadata.get("business_id") != str(business_id)
+        or metadata.get("product_id") != str(product["product_id"])
+    ):
+        return {**base, "status": "unvalidated_model"}
     if metadata.get("model_version") != MODEL_VERSION:
         return {**base, "status": "model_version_mismatch"}
 
@@ -414,12 +565,20 @@ def run(payload):
                 product,
                 histories.get(str(product["product_id"]), []),
                 payload.get("as_of_date"),
+                payload.get("verified_coverage_dates"),
             )
             for product in products
         ]
         trained = sum(row["status"] == "trained" for row in results)
         return {
-            "status": "trained" if trained else "insufficient_history",
+            "status": "trained" if trained else (
+                "incomplete_data_coverage"
+                if any(
+                    row["status"] == "incomplete_data_coverage"
+                    for row in results
+                )
+                else "insufficient_history"
+            ),
             "models_trained": trained,
             "products": results,
         }
@@ -430,6 +589,7 @@ def run(payload):
             payload.get("history", []),
             int(payload["horizon_days"]),
             payload.get("as_of_date"),
+            payload.get("verified_coverage_dates"),
         )
     if action == "forecast_batch":
         business_id = str(payload["business_id"])
@@ -442,6 +602,7 @@ def run(payload):
                     product.get("history", []),
                     horizon_days,
                     payload.get("as_of_date"),
+                    payload.get("verified_coverage_dates"),
                 )
                 for product in payload.get("products", [])
             ]

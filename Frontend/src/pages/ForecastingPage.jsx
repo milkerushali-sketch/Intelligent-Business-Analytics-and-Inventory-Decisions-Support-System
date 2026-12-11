@@ -32,6 +32,14 @@ import { getApiErrorMessage } from '../services/inventoryApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 
 const BUSINESS_ID_PATTERN = /^[1-9]\d{0,18}$/
+const COVERAGE_WARNING = 'Daily sales coverage is not currently tracked. A date without a sales record may indicate missing data rather than zero demand. Forecasting requires verified data completeness.'
+const RECOMMENDATION_STYLES = {
+  'Incomplete Data Coverage': 'bg-amber-50 text-amber-800',
+  'Insufficient Historical Data': 'bg-amber-50 text-amber-800',
+  'Reorder Stock': 'bg-rose-50 text-rose-700',
+  'Monitor Stock': 'bg-brand-50 text-brand-700',
+  'Stock Sufficient': 'bg-accent-50 text-accent-700',
+}
 
 function Metric({ label, value, icon: Icon, tone }) {
   const colors = {
@@ -66,6 +74,53 @@ function formatDate(value) {
     month: 'short',
     day: 'numeric',
   }).format(new Date(`${value}T00:00:00`))
+}
+
+function formatPercent(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return 'Unavailable'
+  }
+  return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value))}%`
+}
+
+function createChartData(forecast, coverageVerified) {
+  if (!forecast) return []
+
+  const observed = (forecast.historical ?? []).filter(
+    (point) => Number(point.actual_demand) > 0,
+  )
+  const predictions = coverageVerified
+    && forecast.coverage_status === 'verified'
+    && forecast.status === 'ready'
+    ? forecast.forecast ?? []
+    : []
+  if (observed.length === 0) {
+    return predictions.map((point) => ({
+      date: point.date,
+      actual_demand: null,
+      predicted_demand: point.predicted_demand,
+    }))
+  }
+
+  const observedByDate = new Map(
+    observed.map((point) => [point.date, point.actual_demand]),
+  )
+  const predictionByDate = new Map(
+    predictions.map((point) => [point.date, point.predicted_demand]),
+  )
+  const first = new Date(`${observed[0].date}T00:00:00Z`)
+  const lastDate = predictions.at(-1)?.date ?? observed.at(-1).date
+  const last = new Date(`${lastDate}T00:00:00Z`)
+  const points = []
+  for (const cursor = new Date(first); cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const date = cursor.toISOString().slice(0, 10)
+    points.push({
+      date,
+      actual_demand: observedByDate.get(date) ?? null,
+      predicted_demand: predictionByDate.get(date) ?? null,
+    })
+  }
+  return points
 }
 
 function ChartEmpty({ children }) {
@@ -155,21 +210,58 @@ function ForecastingPage({ page }) {
   }, [configured, BUSINESS_ID, horizon])
 
   const products = overview?.products ?? []
+  const coverageVerified = overview?.coverage?.status === 'verified'
+  const forecastCoverageVerified = coverageVerified
+    && forecast?.coverage_status === 'verified'
+  const validatedModels = coverageVerified
+    && performance?.coverage?.status === 'verified'
+    ? (performance.models ?? []).filter(
+      (model) => model.coverage_status === 'verified'
+        && model.training_run_id
+        && model.training_data_through < model.evaluation_test_from
+        && model.evaluation_test_from <= model.evaluation_test_through
+        && model.evaluation_test_from
+        && model.evaluation_test_through,
+    )
+    : []
+  const recommendationProducts = (recommendations?.products ?? []).map((item) => {
+    if (coverageVerified && recommendations?.coverage?.status === 'verified') {
+      return item
+    }
+
+    const currentStock = item.current_stock === null
+      || item.current_stock === undefined
+      || item.current_stock === ''
+      ? Number.NaN
+      : Number(item.current_stock)
+    const reorderLevel = item.reorder_level === null
+      || item.reorder_level === undefined
+      || item.reorder_level === ''
+      ? Number.NaN
+      : Number(item.reorder_level)
+    const atReorderLevel = Number.isFinite(currentStock)
+      && Number.isFinite(reorderLevel)
+      && currentStock <= reorderLevel
+    return {
+      ...item,
+      recommendation_category: atReorderLevel
+        ? 'Reorder Stock'
+        : 'Incomplete Data Coverage',
+      predicted_demand: null,
+      projected_stock_after_horizon: null,
+      reason: atReorderLevel
+        ? `Current on-hand stock is at or below the configured reorder level. ${COVERAGE_WARNING}`
+        : COVERAGE_WARNING,
+    }
+  })
   const chartData = useMemo(() => {
-    if (forecast?.status !== 'ready') return []
-    return [
-      ...forecast.historical.map((point) => ({
-        date: point.date,
-        actual_demand: point.actual_demand,
-        predicted_demand: null,
-      })),
-      ...forecast.forecast.map((point) => ({
-        date: point.date,
-        actual_demand: null,
-        predicted_demand: point.predicted_demand,
-      })),
-    ]
-  }, [forecast])
+    return createChartData(forecast, forecastCoverageVerified)
+  }, [forecast, forecastCoverageVerified])
+  const forecastStatus = forecastCoverageVerified
+    ? forecast?.status
+    : forecast
+      ? 'incomplete_data_coverage'
+      : null
 
   return (
     <div className="space-y-6">
@@ -200,8 +292,8 @@ function ForecastingPage({ page }) {
             <h2 className="text-lg font-semibold text-slate-900">Forecast readiness</h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-500">
               Only completed sale-item quantities are used. Training requires at least
-              {' '}{overview?.minimum_history.calendar_days ?? 56} calendar days and
-              {' '}{overview?.minimum_history.positive_demand_days ?? 8} positive-demand days per product.
+              {' '}{overview?.minimum_history.calendar_days ?? 56} verified calendar days and
+              {' '}{overview?.minimum_history.positive_demand_days ?? 8} verified positive-demand days per product.
             </p>
           </div>
           <label className="text-xs font-medium text-slate-600">
@@ -234,15 +326,23 @@ function ForecastingPage({ page }) {
           />
           <Metric
             icon={ChartNoAxesCombined}
-            label="Sufficient history"
+            label="Eligible for training"
             tone="teal"
-            value={loading ? '…' : (overview?.summary.products_with_sufficient_history ?? '—')}
+            value={loading
+              ? '…'
+              : coverageVerified
+                ? (overview?.summary.products_with_sufficient_history ?? '—')
+                : 0}
           />
           <Metric
             icon={PackageCheck}
             label="Trained models"
             tone="brand"
-            value={loading ? '…' : (overview?.summary.products_with_trained_models ?? '—')}
+            value={loading
+              ? '…'
+              : coverageVerified
+                ? (overview?.summary.products_with_trained_models ?? '—')
+                : 0}
           />
           <Metric
             icon={AlertTriangle}
@@ -250,7 +350,9 @@ function ForecastingPage({ page }) {
             tone="amber"
             value={loading
               ? '…'
-              : (overview?.summary.products_requiring_attention ?? '0')}
+              : coverageVerified
+                ? (overview?.summary.products_requiring_attention ?? '0')
+                : (overview?.summary.total_products ?? products.length)}
           />
         </div>
 
@@ -259,9 +361,16 @@ function ForecastingPage({ page }) {
             No products exist for this business. Forecasting is waiting for real product and completed sales records; no sample data or predictions have been created.
           </p>
         )}
-        {overview?.status === 'insufficient_history' && products.length > 0 && (
+        {coverageVerified
+          && overview?.status === 'insufficient_history'
+          && products.length > 0 && (
           <p className="mt-4 rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
             No products currently meet the documented history threshold. The system will not display forecast values until actual sales history is sufficient.
+          </p>
+        )}
+        {overview && !coverageVerified && products.length > 0 && (
+          <p className="mt-4 rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800" role="status">
+            Training eligibility cannot be established because daily sales coverage is not tracked. Products remain ineligible even when their recorded sales span 56 calendar days.
           </p>
         )}
       </Card>
@@ -272,10 +381,10 @@ function ForecastingPage({ page }) {
             <div>
               <h2 className="text-lg font-semibold text-slate-900">Historical and predicted demand</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Historical values are completed sales; predictions begin after the database date. Days without recorded completed sales are treated as zero demand.
+                Historical demand is calculated from completed sales records. Dates without recorded sales are treated as missing unless data completeness has been verified. Forecasts begin after the latest date with verified sales coverage.
               </p>
-              <p className="mt-1 text-xs leading-5 text-amber-700">
-                The schema has no daily coverage marker, so incomplete sales ingestion cannot be distinguished from a true zero-sales day.
+              <p className="mt-2 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800" role="status">
+                Daily sales coverage is not currently tracked. A date without a sales record may indicate missing data rather than zero demand. Forecasting requires verified data completeness.
               </p>
             </div>
             <label className="text-xs font-medium text-slate-600">
@@ -307,7 +416,7 @@ function ForecastingPage({ page }) {
             <p className="rounded-control border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
               {forecastError}
             </p>
-          ) : forecast?.status === 'ready' && chartData.length > 0 ? (
+          ) : chartData.length > 0 ? (
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 4 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
@@ -340,12 +449,11 @@ function ForecastingPage({ page }) {
                 />
                 <Legend wrapperStyle={{ color: 'var(--color-ink)' }} />
                 <Line
-                  connectNulls
                   dataKey="actual_demand"
                   name="Actual demand"
                   stroke="var(--chart-primary)"
                   strokeWidth={2.5}
-                  dot={false}
+                  dot={{ r: 2 }}
                 />
                 <Line
                   connectNulls
@@ -358,11 +466,15 @@ function ForecastingPage({ page }) {
                 />
               </LineChart>
             </ResponsiveContainer>
-          ) : forecast?.status === 'insufficient_history' ? (
+          ) : forecastStatus === 'insufficient_history' ? (
             <ChartEmpty>
               Insufficient completed sales history for this product. No forecast values are shown.
             </ChartEmpty>
-          ) : forecast?.status === 'model_not_trained' ? (
+          ) : forecastStatus === 'incomplete_data_coverage' ? (
+            <ChartEmpty>
+              No recorded completed-sales observations are available for this product. Missing dates are not interpreted as zero demand.
+            </ChartEmpty>
+          ) : forecastStatus === 'model_not_trained' ? (
             <ChartEmpty>
               The product has sufficient history but no model has been trained. Training is a protected administrative operation.
             </ChartEmpty>
@@ -374,7 +486,7 @@ function ForecastingPage({ page }) {
             </ChartEmpty>
           )}
 
-          {forecast?.status === 'ready' && (
+          {forecastStatus === 'ready' && (
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <div className="rounded-control bg-slate-50 p-3">
                 <p className="text-xs text-slate-500">Predicted demand</p>
@@ -389,19 +501,19 @@ function ForecastingPage({ page }) {
                 </p>
               </div>
               <div className="rounded-control bg-slate-50 p-3">
-                <p className="text-xs text-slate-500">Test MAE / RMSE</p>
+                <p className="text-xs text-slate-500">Test MAE / RMSE / MAPE</p>
                 <p className="mt-1 font-semibold text-slate-900">
-                  {formatUnits(forecast.model_performance?.mae)} / {formatUnits(forecast.model_performance?.rmse)}
+                  {formatUnits(forecast.model_performance?.mae)} / {formatUnits(forecast.model_performance?.rmse)} / {formatPercent(forecast.model_performance?.mape)}
                 </p>
               </div>
             </div>
           )}
-          {forecast?.stale_model && (
+          {forecastCoverageVerified && forecast?.stale_model && (
             <p className="mt-3 text-sm text-amber-700" role="status">
               New completed sales exist after this model’s training date. Retrain before relying on the forecast.
             </p>
           )}
-          {forecast?.explanation && (
+          {forecastCoverageVerified && forecast?.explanation && (
             <div className="mt-4 rounded-control border border-brand-100 bg-brand-50/60 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-brand-800">
                 <Bot aria-hidden="true" size={17} />
@@ -418,14 +530,16 @@ function ForecastingPage({ page }) {
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-slate-900">Model performance</h2>
             <p className="mt-1 text-sm text-slate-500">
-              Chronological holdout results are reported only after real model training.
+              {validatedModels.length
+                ? 'Metrics are from each model’s chronological holdout test period.'
+                : 'Model evaluation metrics will be displayed after a model has been successfully trained and evaluated using a chronological holdout dataset. No validated evaluation results are currently available.'}
             </p>
           </div>
           {loading ? (
             <p className="text-sm text-slate-500">Loading evaluation results…</p>
-          ) : performance?.models.length ? (
+          ) : validatedModels.length ? (
             <div className="space-y-3">
-              {performance.models.map((model) => (
+              {validatedModels.map((model) => (
                 <div
                   key={model.product_id}
                   className="rounded-control border border-border p-3"
@@ -434,20 +548,21 @@ function ForecastingPage({ page }) {
                   <p className="mt-1 text-xs text-slate-500">
                     {model.algorithm.replaceAll('_', ' ')} · test MAE{' '}
                     {formatUnits(model.selected_test_metrics?.mae)} · RMSE{' '}
-                    {formatUnits(model.selected_test_metrics?.rmse)}
+                    {formatUnits(model.selected_test_metrics?.rmse)} · MAPE{' '}
+                    {formatPercent(model.selected_test_metrics?.mape)}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Training data through {model.training_data_through}
+                    Test {model.evaluation_test_from}–{model.evaluation_test_through} · run {model.training_run_id}
                   </p>
                 </div>
               ))}
             </div>
           ) : (
             <ChartEmpty>
-              No evaluation metrics are available. They will appear after a protected training run with sufficient real sales history.
+              Model evaluation metrics will be displayed after a model has been successfully trained and evaluated using a chronological holdout dataset. No validated evaluation results are currently available.
             </ChartEmpty>
           )}
-          {performance?.models.some(
+          {validatedModels.some(
             (model) => !model.selected_beats_baseline_on_validation,
           ) && (
             <p className="mt-3 text-xs leading-5 text-slate-500">
@@ -461,7 +576,7 @@ function ForecastingPage({ page }) {
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-900">Inventory recommendations</h2>
           <p className="mt-1 text-sm text-slate-500">
-            Based on authorized business inventory and validated forecast results only.
+            Configured reorder-level alerts use current authorized stock; demand projections require validated forecasts.
           </p>
         </div>
         {recommendationsLoading ? (
@@ -470,9 +585,9 @@ function ForecastingPage({ page }) {
           <p className="rounded-control border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
             {recommendationsError}
           </p>
-        ) : recommendations?.products.length ? (
+        ) : recommendationProducts.length ? (
           <div className="grid gap-3 md:grid-cols-2">
-            {recommendations.products.map((item) => (
+            {recommendationProducts.map((item) => (
               <div
                 key={item.product_id}
                 className="rounded-control border border-border p-4"
@@ -482,7 +597,7 @@ function ForecastingPage({ page }) {
                     <p className="font-medium text-slate-900">{item.product_name}</p>
                     <p className="mt-1 text-xs text-slate-500">{item.sku}</p>
                   </div>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${RECOMMENDATION_STYLES[item.recommendation_category] ?? 'bg-slate-100 text-slate-700'}`}>
                     {item.recommendation_category}
                   </span>
                 </div>

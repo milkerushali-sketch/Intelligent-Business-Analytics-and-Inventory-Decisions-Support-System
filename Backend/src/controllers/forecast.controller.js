@@ -69,7 +69,7 @@ export async function trainModels(req, res, next) {
   try {
     const data = await trainForecastModels(req.businessId);
     if (!data) return res.status(404).json({ message: 'Business not found.' });
-    const statusCode = data.status === 'insufficient_history' ? 409 : 200;
+    const statusCode = data.models_trained === 0 ? 409 : 200;
     return res.status(statusCode).json({ data });
   } catch (error) {
     return respondWithServiceError(error, res, next);
