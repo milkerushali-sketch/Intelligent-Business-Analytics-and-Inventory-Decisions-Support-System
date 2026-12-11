@@ -2,7 +2,7 @@
 
 An AI-powered, full-stack SaaS business analytics platform designed to simplify inventory management, automate business operations, and enable data-driven decision-making for small businesses.
 
-## Demo logi
+## Demo login
 
 - **Email:** `demo@inventory.local`
 - **Password:** `DemoInventory2026!`
