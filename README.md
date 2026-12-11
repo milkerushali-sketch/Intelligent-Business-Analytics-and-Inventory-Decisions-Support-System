@@ -2,6 +2,19 @@
 
 An AI-powered, full-stack SaaS business analytics platform designed to simplify inventory management, automate business operations, and enable data-driven decision-making for small businesses.
 
+## Demo login
+
+For a **fresh local development demo account**, use:
+
+- **Email:** `demo@inventory.local`
+- **Password:** `DemoInventory2026!`
+
+From `Backend/`, run `npm run db:seed:demo` after applying the database
+migrations to load the synthetic INR Indian kirana-store dataset. The seed
+creates these credentials only if the demo account does not already exist; it
+does not reset an existing account's password. These public demo credentials
+are for local development only and must not be used in production.
+
 ## Key Modules
 
 ### 1. Inventory Management:
@@ -45,15 +58,9 @@ Authentication, role-based access control, and business account management.
 
 ## REST API Endpoints
 
-```
-|Method| Endpoint                     | Description              |
-| ---  | -----------------------------| ------------------------ |
-|POST  | "/api/auth/login"            | User authentication      |
-|GET   | "/api/products"              | Retrieve product details |
-|POST  | "/api/inventory/transactions"| Record stock movements   |
-|GET   | "/api/analytics/sales"       | Retrieve sales analytics |
-|POST  | "/api/forecast/demand"       | Generate demand forecasts|
-```
+The current endpoint inventory, frontend/backend source mapping, authorization,
+database dependencies, and verification status are maintained in the
+[API connectivity audit](Backend/docs/api-connectivity-audit.md).
 
 ## Authentication
 
@@ -103,12 +110,12 @@ frontend configuration or commit it to source control.
                       |
               PostgreSQL DB
                       |
-        ---------------------------
-        |            |            |
-    ML Service   IBM watsonx   Power BI
-     FastAPI        AI         Analytics
-        |
-  Demand Forecasting
+       Node API / services
+        |            |
+  Python worker   watsonx.ai
+  Forecasting    Assistant
+                      |
+                  Power BI
 ```
 
 ## Project Workflow
@@ -157,21 +164,18 @@ G --> I[Authorized Role-Based Dashboard]
 ```
 Intelligent-Business-Analytics-and-Inventory-Decisions-Support-System/
 ├── Backend/
+│   ├── docs/
+│   ├── forecasting/
 │   ├── migrations/
-│   │   ├── 001_core_business_schema.sql
-│   │   ├── 002_sales_notes.sql
-│   │   ├── 003_analytics_views.sql
-│   │   ├── 004_analytics_dimensions.sql
-│   │   └── 005_authentication.sql
-│   ├── scripts/
+│   ├── n8n/
 │   ├── src/
 │   │   ├── config/
 │   │   ├── controllers/
 │   │   ├── middleware/
 │   │   ├── routes/
+│   │   ├── scripts/
 │   │   └── services/
-│   ├── tests/
-│   ├── forecasting/
+│   ├── test/
 │   ├── .env.example
 │   └── package.json
 ├── Frontend/
@@ -191,33 +195,42 @@ Intelligent-Business-Analytics-and-Inventory-Decisions-Support-System/
 │   └── package.json
 ├── PowerBI/
 ├── .github/
-├── package.json
 ├── .gitignore
 └── README.md
 ```
 
 ## Run Locally
 
-Start the complete development environment using a single command:
+The frontend and backend have separate package manifests; start each in its own
+terminal.
 
-```
+1. Configure `Backend/.env` from `Backend/.env.example`. Set a local PostgreSQL
+   `DATABASE_URL`, the frontend origin, and a stable `SESSION_SECRET` of at
+   least 32 bytes. Keep credentials out of source control.
+2. Apply the checked-in database migrations to a local development database
+   deliberately. The application does not run migrations at startup.
+3. Start the backend:
 
-npm install
-npm run dev
+   ```powershell
+   cd Backend
+   npm install
+   npm run dev
+   ```
+4. Start the frontend in a second terminal:
 
-```
+   ```powershell
+   cd Frontend
+   npm install
+   npm run dev
+   ```
 
-The root "package.json" coordinates the frontend, backend, and ML service.
+The frontend development configuration defaults to `http://localhost:5000/api`
+when `VITE_API_BASE_URL` is unset. For deployed builds, set
+`VITE_API_BASE_URL` to the HTTPS backend origin; the shared client adds one
+`/api` path suffix.
 
-Prerequisites:
-
-```
-
-- Node.js and npm
-- Python
-- PostgreSQL
-- Required environment variables and API credentials
-- Installed Python dependencies
+Prerequisites: Node.js and npm, PostgreSQL, and Python plus the dependencies in
+`Backend/forecasting/requirements.txt` if forecasting workers are being used.
 
 ```
 
