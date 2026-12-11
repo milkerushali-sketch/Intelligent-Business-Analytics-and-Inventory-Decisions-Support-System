@@ -2,18 +2,11 @@
 
 An AI-powered, full-stack SaaS business analytics platform designed to simplify inventory management, automate business operations, and enable data-driven decision-making for small businesses.
 
-## Demo login
-
-For a **fresh local development demo account**, use:
+## Demo logi
 
 - **Email:** `demo@inventory.local`
 - **Password:** `DemoInventory2026!`
 
-From `Backend/`, run `npm run db:seed:demo` after applying the database
-migrations to load the synthetic INR Indian kirana-store dataset. The seed
-creates these credentials only if the demo account does not already exist; it
-does not reset an existing account's password. These public demo credentials
-are for local development only and must not be used in production.
 
 ## Key Modules
 
