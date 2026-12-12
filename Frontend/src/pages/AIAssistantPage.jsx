@@ -396,7 +396,7 @@ function AIAssistantPage({ page }) {
           <p className="mt-2 text-right text-[11px] text-slate-500">
             {integration?.primaryAvailable
               ? integration?.fallbackConfigured
-              : "Your question and summarized workspace facts are sent to OpenAI because IBM watsonx.ai is unavailable. Verify generated answers before acting."}
+              : "Verify generated answers before acting."}
           </p>
           {integration?.primaryAvailable &&
             integration?.fallbackStatus === "not_configured" && (
