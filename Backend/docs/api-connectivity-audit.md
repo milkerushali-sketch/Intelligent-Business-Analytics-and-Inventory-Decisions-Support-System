@@ -139,5 +139,7 @@ Production:
   backend `FRONTEND_URL`, CORS, secure session cookies, Render PostgreSQL, and
   production external integrations cannot be confirmed.
 - Set Vercel `VITE_API_BASE_URL` to the HTTPS Render API origin, and set Render
-  `FRONTEND_URL`, stable `SESSION_SECRET`, database settings, and any desired
-  external-service credentials. Then verify the deployed endpoints separately.
+  `FRONTEND_URL`, stable `SESSION_SECRET`, database settings (`DATABASE_URL`),
+  `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`, defaulting to
+  `gemini-3.8-flash`), and any other desired external-service credentials. Then
+  verify the deployed endpoints separately.

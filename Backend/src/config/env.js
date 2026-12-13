@@ -23,6 +23,6 @@ export const env = {
   watsonxProjectId: process.env.WATSONX_PROJECT_ID ?? '',
   watsonxModelId: process.env.WATSONX_MODEL_ID ?? '',
   watsonxApiVersion: process.env.WATSONX_API_VERSION ?? '2024-05-31',
-  openaiApiKey: process.env.OPENAI_API_KEY ?? '',
-  openaiModel: process.env.OPENAI_MODEL ?? '',
+  geminiApiKey: process.env.GEMINI_API_KEY ?? '',
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash',
 };

@@ -56,9 +56,9 @@ export function getStatus(_req, res) {
   const message = integration.available
     ? null
     : integration.status === 'not_configured'
-      ? 'IBM watsonx.ai is not configured and the OpenAI fallback is unavailable.'
+      ? 'IBM watsonx.ai is not configured and the Gemini fallback is unavailable.'
       : integration.status === 'misconfigured'
-        ? 'IBM watsonx.ai configuration is incomplete and the OpenAI fallback is unavailable.'
+        ? 'IBM watsonx.ai configuration is incomplete and the Gemini fallback is unavailable.'
         : null;
   return res.status(200).json({ data: { ...integration, message } });
 }

@@ -42,33 +42,35 @@ Configure these backend environment variables outside frontend code:
 `GET /api/assistant/status` reports IBM configuration and whether either
 provider is configured, without exposing credentials. IBM remains the primary
 provider. If IBM is misconfigured or any IBM provider request fails, the
-backend attempts OpenAI when its configuration is available. If OpenAI is not
-configured or also fails, `POST /api/assistant/chat` returns a safe error.
+backend attempts Google Gemini when its configuration is available. If Gemini is
+not configured or also fails, `POST /api/assistant/chat` returns a safe error.
 Application authentication, authorization, validation, and rate-limit errors
 are handled before provider selection and never trigger failover. User
 cancellation also stops provider work without fallback.
 The API key is used only by the backend to obtain an IBM IAM token. Requests
-have a 15-second timeout and chat is limited to 10 requests per minute per IP,
-in addition to the general API limit.
+have a bounded timeout (15 seconds for IBM watsonx.ai; 20 seconds for Gemini)
+and chat is limited to 10 requests per minute per IP, in addition to the general
+API limit.
 Questions are limited to 1,000 characters, with at most three prior messages of
 up to 300 characters each.
 
 Questions and the bounded summarized business context are sent to the configured
 IBM watsonx.ai model first. When IBM is misconfigured or fails—including
 authentication, model, quota, network, timeout, HTTP 4xx, or HTTP 5xx errors—the
-same bounded prompt and history are sent to the configured OpenAI model if
-available. OpenAI is called at most once per request. Application rate limits
+same bounded prompt and history are sent to the configured Google Gemini model
+if available. Gemini is called at most once per request. Application rate limits
 apply before provider selection and are not bypassed.
-OpenAI configuration is optional:
+Google Gemini configuration is optional:
 
-- `OPENAI_API_KEY`
-- `OPENAI_MODEL`
+- `GEMINI_API_KEY` (required to enable Gemini)
+- `GEMINI_MODEL` (optional; defaults to `gemini-3.8-flash`)
 
-Keep both values server-side. The fallback makes one OpenAI request without
-provider-level retries. The response includes safe provider metadata, and the
-frontend identifies answers produced by OpenAI. The frontend discloses that
-questions and summarized business facts may be sent to either configured
-provider.
+Keep both values server-side (including in Render backend environment settings;
+never expose `GEMINI_API_KEY` in frontend `VITE_*` variables). The fallback
+makes one Gemini request without provider-level retries. The response includes
+safe provider metadata, and the frontend identifies answers produced by Gemini.
+The frontend discloses that questions and summarized business facts may be sent
+to either configured provider.
 Assistant history is held in page memory only and is not persisted; clearing the
 conversation or reloading the page removes it.
 

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   AssistantProviderError,
-  answerWithOpenAI,
+  answerWithGemini,
   createAssistantProviderManager,
-  getOpenAIStatus,
+  getGeminiStatus,
 } from '../src/services/ai-provider.service.js';
 import {
   answerBusinessQuestion,
@@ -22,7 +22,7 @@ function managerFor({
   primaryStatus = 'available',
   fallbackStatus = 'available',
   callPrimary = async () => 'IBM answer',
-  callFallback = async () => 'OpenAI answer',
+  callFallback = async () => 'Gemini answer',
   warnings = [],
 } = {}) {
   return createAssistantProviderManager({
@@ -40,7 +40,7 @@ const input = {
   context: { inventory: { products: [] } },
 };
 
-test('IBM success returns normalized response and does not call OpenAI', async () => {
+test('IBM success returns normalized response and does not call Gemini', async () => {
   let fallbackCalls = 0;
   const answer = managerFor({
     callFallback: async () => {
@@ -69,19 +69,19 @@ for (const [label, failure] of [
   })],
   ['timeout', providerError('unavailable', { retryable: true })],
 ]) {
-  test(`IBM ${label} invokes OpenAI fallback`, async () => {
+  test(`IBM ${label} invokes Gemini fallback`, async () => {
     let fallbackCalls = 0;
     const answer = managerFor({
       callPrimary: async () => { throw failure; },
       callFallback: async () => {
         fallbackCalls += 1;
-        return 'OpenAI answer';
+        return 'Gemini answer';
       },
     });
 
     assert.deepEqual(await answer(input), {
-      answer: 'OpenAI answer',
-      provider: 'openai',
+      answer: 'Gemini answer',
+      provider: 'gemini',
       fallbackUsed: true,
     });
     assert.equal(fallbackCalls, 1);
@@ -94,26 +94,26 @@ for (const [label, failure] of [
   ['invalid provider request', providerError('invalid_request', { httpStatus: 400 })],
   ['usage limit', providerError('usage_limit', { httpStatus: 429 })],
 ]) {
-  test(`IBM ${label} invokes OpenAI fallback`, async () => {
+  test(`IBM ${label} invokes Gemini fallback`, async () => {
     let fallbackCalls = 0;
     const answer = managerFor({
       callPrimary: async () => { throw failure; },
       callFallback: async () => {
         fallbackCalls += 1;
-        return 'OpenAI answer';
+        return 'Gemini answer';
       },
     });
 
     assert.deepEqual(await answer(input), {
-      answer: 'OpenAI answer',
-      provider: 'openai',
+      answer: 'Gemini answer',
+      provider: 'gemini',
       fallbackUsed: true,
     });
     assert.equal(fallbackCalls, 1);
   });
 }
 
-test('user cancellation never invokes OpenAI fallback', async () => {
+test('user cancellation never invokes Gemini fallback', async () => {
   let fallbackCalls = 0;
   const cancelled = managerFor({
     callPrimary: async () => {
@@ -175,7 +175,7 @@ test('fallback configuration and request errors remain classified', async () => 
   }
 });
 
-test('missing OpenAI configuration leaves IBM primary available', async () => {
+test('missing Gemini configuration leaves IBM primary available', async () => {
   let primaryCalls = 0;
   const answer = managerFor({
     fallbackStatus: 'not_configured',
@@ -192,7 +192,7 @@ test('missing OpenAI configuration leaves IBM primary available', async () => {
   assert.equal(primaryCalls, 1);
 });
 
-test('missing IBM configuration uses configured OpenAI fallback', async () => {
+test('missing IBM configuration uses configured Gemini fallback', async () => {
   let primaryCalls = 0;
   let fallbackCalls = 0;
   const answer = managerFor({
@@ -200,34 +200,34 @@ test('missing IBM configuration uses configured OpenAI fallback', async () => {
     callPrimary: async () => { primaryCalls += 1; },
     callFallback: async () => {
       fallbackCalls += 1;
-      return 'OpenAI answer';
+      return 'Gemini answer';
     },
   });
 
   assert.deepEqual(await answer(input), {
-    answer: 'OpenAI answer',
-    provider: 'openai',
+    answer: 'Gemini answer',
+    provider: 'gemini',
     fallbackUsed: true,
   });
   assert.equal(primaryCalls, 0);
   assert.equal(fallbackCalls, 1);
 });
 
-test('partially configured IBM also uses configured OpenAI fallback', async () => {
+test('partially configured IBM also uses configured Gemini fallback', async () => {
   const answer = managerFor({
     primaryStatus: 'misconfigured',
     callPrimary: async () => assert.fail('IBM should not be called'),
-    callFallback: async () => 'OpenAI answer',
+    callFallback: async () => 'Gemini answer',
   });
 
   assert.deepEqual(await answer(input), {
-    answer: 'OpenAI answer',
-    provider: 'openai',
+    answer: 'Gemini answer',
+    provider: 'gemini',
     fallbackUsed: true,
   });
 });
 
-test('missing IBM and OpenAI configurations do not call either provider', async () => {
+test('missing IBM and Gemini configurations do not call either provider', async () => {
   let primaryCalls = 0;
   let fallbackCalls = 0;
   const answer = managerFor({
@@ -248,26 +248,26 @@ test('provider configuration statuses distinguish missing and partial settings',
     watsonxApiKey: env.watsonxApiKey,
     watsonxProjectId: env.watsonxProjectId,
     watsonxModelId: env.watsonxModelId,
-    openaiApiKey: env.openaiApiKey,
-    openaiModel: env.openaiModel,
+    geminiApiKey: env.geminiApiKey,
+    geminiModel: env.geminiModel,
   };
   try {
     env.watsonxApiUrl = '';
     env.watsonxApiKey = '';
     env.watsonxProjectId = '';
     env.watsonxModelId = '';
-    env.openaiApiKey = '';
-    env.openaiModel = '';
+    env.geminiApiKey = '';
+    env.geminiModel = '';
     assert.equal(getWatsonxStatus(), 'not_configured');
-    assert.equal(getOpenAIStatus(), 'not_configured');
+    assert.equal(getGeminiStatus(), 'not_configured');
     assert.equal(getAssistantStatus().available, false);
 
     env.watsonxApiKey = 'test-key';
-    env.openaiApiKey = 'test-key';
+    env.geminiApiKey = 'test-key';
     assert.equal(getWatsonxStatus(), 'misconfigured');
-    assert.equal(getOpenAIStatus(), 'misconfigured');
+    assert.equal(getGeminiStatus(), 'misconfigured');
 
-    env.openaiModel = 'test-model';
+    env.geminiModel = 'gemini-3.8-flash';
     const fallbackOnlyStatus = getAssistantStatus();
     assert.equal(fallbackOnlyStatus.available, true);
     assert.equal(fallbackOnlyStatus.primaryAvailable, false);
@@ -277,46 +277,95 @@ test('provider configuration statuses distinguish missing and partial settings',
     env.watsonxApiKey = saved.watsonxApiKey;
     env.watsonxProjectId = saved.watsonxProjectId;
     env.watsonxModelId = saved.watsonxModelId;
-    env.openaiApiKey = saved.openaiApiKey;
-    env.openaiModel = saved.openaiModel;
+    env.geminiApiKey = saved.geminiApiKey;
+    env.geminiModel = saved.geminiModel;
   }
 });
 
-test('OpenAI integration sends configured model and authorized conversation context', async () => {
+test('Gemini integration sends configured model and authorized conversation context', async () => {
   const saved = {
-    apiKey: env.openaiApiKey,
-    model: env.openaiModel,
+    apiKey: env.geminiApiKey,
+    model: env.geminiModel,
     fetch: globalThis.fetch,
   };
+  let requestUrl;
+  let apiKeyHeader;
   let requestBody;
   try {
-    env.openaiApiKey = 'mock-openai-key';
-    env.openaiModel = 'mock-supported-model';
-    globalThis.fetch = async (url, options) => {
-      assert.equal(url, 'https://api.openai.com/v1/chat/completions');
-      assert.equal(options.headers.Authorization, 'Bearer mock-openai-key');
-      requestBody = JSON.parse(options.body);
-      return jsonResponse({
-        choices: [{ message: { content: 'Mocked OpenAI response' } }],
+    env.geminiApiKey = 'mock-gemini-key';
+    env.geminiModel = 'gemini-3.8-flash';
+    globalThis.fetch = async (req, init) => {
+      const request = req instanceof Request ? req : new Request(req, init);
+      requestUrl = request.url;
+      apiKeyHeader = request.headers.get('x-goog-api-key');
+      requestBody = JSON.parse(await request.text());
+      return new Response(JSON.stringify({
+        id: 'interaction-test-1',
+        status: 'completed',
+        steps: [
+          {
+            type: 'model_output',
+            content: [{ type: 'text', text: 'Mocked Gemini response' }],
+          },
+        ],
+      }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
       });
     };
 
-    assert.equal(await answerWithOpenAI(input), 'Mocked OpenAI response');
-    assert.equal(requestBody.model, 'mock-supported-model');
-    assert.ok(requestBody.messages.some((message) => (
-      message.content.includes(JSON.stringify(input.context))
+    assert.equal(await answerWithGemini(input), 'Mocked Gemini response');
+    assert.match(requestUrl, /\/v1(?:beta)?\/interactions$/);
+    assert.equal(apiKeyHeader, 'mock-gemini-key');
+    assert.equal(requestBody.model, 'gemini-3.8-flash');
+    assert.equal(requestBody.store, false);
+    assert.equal(requestBody.generation_config.thinking_level, 'low');
+    assert.ok(requestBody.system_instruction.includes('BUSINESS DATA'));
+    assert.ok(requestBody.input.some((step) => (
+      step.type === 'user_input'
+      && step.content.some((part) => part.text.includes(JSON.stringify(input.context)))
     )));
-    assert.ok(requestBody.messages.some((message) => (
-      message.role === 'user'
-      && message.content.includes(input.question)
+    assert.ok(requestBody.input.some((step) => (
+      step.type === 'user_input'
+      && step.content.some((part) => part.text.includes(input.question))
     )));
-    assert.ok(requestBody.messages.some((message) => (
-      message.role === 'user'
-      && message.content.includes(input.history[0].content)
+    assert.ok(requestBody.input.some((step) => (
+      step.type === 'user_input'
+      && step.content.some((part) => part.text.includes(input.history[0].content))
     )));
   } finally {
-    env.openaiApiKey = saved.apiKey;
-    env.openaiModel = saved.model;
+    env.geminiApiKey = saved.apiKey;
+    env.geminiModel = saved.model;
+    globalThis.fetch = saved.fetch;
+  }
+});
+
+test('Gemini error responses map to classified AssistantProviderError statuses', async () => {
+  const saved = {
+    apiKey: env.geminiApiKey,
+    model: env.geminiModel,
+    fetch: globalThis.fetch,
+  };
+  try {
+    env.geminiApiKey = 'mock-gemini-key';
+    env.geminiModel = 'gemini-3.8-flash';
+
+    for (const [statusCode, payload, expectedStatus] of [
+      [401, { error: { code: 401, status: 'UNAUTHENTICATED', message: 'Invalid key' } }, 'misconfigured'],
+      [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded' } }, 'usage_limit'],
+      [400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Bad model' } }, 'invalid_request'],
+      [503, { error: { code: 503, status: 'UNAVAILABLE', message: 'Busy' } }, 'unavailable'],
+    ]) {
+      globalThis.fetch = async () => new Response(JSON.stringify(payload), {
+        status: statusCode,
+        headers: { 'content-type': 'application/json' },
+      });
+
+      await assert.rejects(answerWithGemini(input), { status: expectedStatus });
+    }
+  } finally {
+    env.geminiApiKey = saved.apiKey;
+    env.geminiModel = saved.model;
     globalThis.fetch = saved.fetch;
   }
 });
@@ -329,7 +378,7 @@ test('conversation history and business context are passed to both providers', a
     },
     callFallback: async (received) => {
       fallbackInput = received;
-      return 'OpenAI answer';
+      return 'Gemini answer';
     },
   });
 

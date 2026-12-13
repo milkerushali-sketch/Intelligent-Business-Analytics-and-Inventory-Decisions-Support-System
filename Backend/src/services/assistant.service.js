@@ -18,7 +18,7 @@ import { getSalesSummary } from './sales.service.js';
 import { getWatsonxStatus } from './watsonx.service.js';
 import {
   answerWithAssistantProvider,
-  getOpenAIStatus,
+  getGeminiStatus,
 } from './ai-provider.service.js';
 
 const PRODUCT_PAGE = { page: 1, limit: 20 };
@@ -250,7 +250,7 @@ const loadBusinessContext = createBusinessContextLoader();
 
 export function getAssistantStatus() {
   const status = getWatsonxStatus();
-  const fallbackStatus = getOpenAIStatus();
+  const fallbackStatus = getGeminiStatus();
   return {
     status,
     available: status === 'available' || fallbackStatus === 'available',
