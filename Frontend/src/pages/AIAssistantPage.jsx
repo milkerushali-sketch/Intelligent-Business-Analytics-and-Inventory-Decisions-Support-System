@@ -143,12 +143,12 @@ function AIAssistantPage({ page }) {
   const unavailableMessage =
     integration?.status === "not_configured"
       ? integration.fallbackConfigured
-        ? "IBM watsonx.ai is not configured. Answers will automatically use the OpenAI fallback."
+        ? "IBM watsonx.ai is not configured. Answers will automatically use the Gemini fallback."
         : "IBM watsonx.ai is not configured."
       : integration?.status === "misconfigured"
         ? integration.fallbackConfigured
-          ? "IBM watsonx.ai configuration is incomplete. Answers will automatically use the OpenAI fallback."
-          : "IBM watsonx.ai configuration is incomplete. Set WATSONX_API_URL, WATSONX_API_KEY, WATSONX_PROJECT_ID, and WATSONX_MODEL_ID, or configure the OpenAI fallback."
+          ? "IBM watsonx.ai configuration is incomplete. Answers will automatically use the Gemini fallback."
+          : "IBM watsonx.ai configuration is incomplete. Set WATSONX_API_URL, WATSONX_API_KEY, WATSONX_PROJECT_ID, and WATSONX_MODEL_ID, or configure the Gemini fallback."
         : "";
 
   return (
@@ -302,7 +302,7 @@ function AIAssistantPage({ page }) {
                     </p>
                     {isAssistant && message.fallbackUsed && (
                       <p className="px-4 pb-2 text-[11px] text-slate-600">
-                        Answered using OpenAI fallback.
+                        Answered using Gemini fallback.
                       </p>
                     )}
                   </div>
@@ -401,13 +401,13 @@ function AIAssistantPage({ page }) {
           {integration?.primaryAvailable &&
             integration?.fallbackStatus === "not_configured" && (
               <p className="mt-1 text-right text-[11px] text-slate-500">
-                OpenAI fallback is not configured; IBM remains primary.
+                Gemini fallback is not configured; IBM remains primary.
               </p>
             )}
           {integration?.primaryAvailable &&
             integration?.fallbackStatus === "misconfigured" && (
               <p className="mt-1 text-right text-[11px] text-slate-500">
-                OpenAI fallback is unavailable; IBM remains primary.
+                Gemini fallback is unavailable; IBM remains primary.
               </p>
             )}
         </div>
