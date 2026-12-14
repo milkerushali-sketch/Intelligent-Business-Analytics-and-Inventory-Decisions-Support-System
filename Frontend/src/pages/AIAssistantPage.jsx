@@ -124,6 +124,7 @@ function AIAssistantPage({ page }) {
           role: "assistant",
           content: result.answer,
           fallbackUsed: result.fallbackUsed === true,
+          provider: result.provider,
         },
       ]);
     } catch (error) {
@@ -143,12 +144,12 @@ function AIAssistantPage({ page }) {
   const unavailableMessage =
     integration?.status === "not_configured"
       ? integration.fallbackConfigured
-        ? "IBM watsonx.ai is not configured. Answers will automatically use the Gemini fallback."
-        : "IBM watsonx.ai is not configured."
+        ? "Gemini is not configured. Answers will automatically use the watsonx.ai fallback."
+        : "Gemini is not configured."
       : integration?.status === "misconfigured"
         ? integration.fallbackConfigured
-          ? "IBM watsonx.ai configuration is incomplete. Answers will automatically use the Gemini fallback."
-          : "IBM watsonx.ai configuration is incomplete. Set WATSONX_API_URL, WATSONX_API_KEY, WATSONX_PROJECT_ID, and WATSONX_MODEL_ID, or configure the Gemini fallback."
+          ? "Gemini configuration is invalid. Answers will automatically use the watsonx.ai fallback."
+          : "Gemini configuration is invalid. Set GEMINI_API_KEY and GEMINI_MODEL, or configure the watsonx.ai fallback."
         : "";
 
   return (
@@ -302,7 +303,7 @@ function AIAssistantPage({ page }) {
                     </p>
                     {isAssistant && message.fallbackUsed && (
                       <p className="px-4 pb-2 text-[11px] text-slate-600">
-                        Answered using Gemini fallback.
+                        Answered using watsonx.ai fallback.
                       </p>
                     )}
                   </div>
@@ -394,20 +395,20 @@ function AIAssistantPage({ page }) {
           </form>
 
           <p className="mt-2 text-right text-[11px] text-slate-500">
-            {integration?.primaryAvailable
-              ? integration?.fallbackConfigured
+            {integration?.primaryAvailable && integration?.fallbackConfigured
+              ? "Gemini is primary; watsonx.ai is available as fallback."
               : "Verify generated answers before acting."}
           </p>
           {integration?.primaryAvailable &&
             integration?.fallbackStatus === "not_configured" && (
               <p className="mt-1 text-right text-[11px] text-slate-500">
-                Gemini fallback is not configured; IBM remains primary.
+                watsonx.ai fallback is not configured; Gemini remains primary.
               </p>
             )}
           {integration?.primaryAvailable &&
             integration?.fallbackStatus === "misconfigured" && (
               <p className="mt-1 text-right text-[11px] text-slate-500">
-                Gemini fallback is unavailable; IBM remains primary.
+                watsonx.ai fallback is unavailable; Gemini remains primary.
               </p>
             )}
         </div>

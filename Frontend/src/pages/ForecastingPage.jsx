@@ -41,7 +41,7 @@ const RECOMMENDATION_STYLES = {
   'Stock Sufficient': 'bg-accent-50 text-accent-700',
 }
 
-function Metric({ label, value, icon: Icon, tone }) {
+function Metric({ label, value, icon: Icon, tone, description }) {
   const colors = {
     brand: 'bg-brand-50 text-brand-700',
     teal: 'bg-accent-50 text-accent-700',
@@ -49,7 +49,10 @@ function Metric({ label, value, icon: Icon, tone }) {
     rose: 'bg-rose-50 text-rose-700',
   }
   return (
-    <div className="flex items-center justify-between gap-3 rounded-control border border-border bg-white p-4">
+    <div
+      className="flex items-center justify-between gap-3 rounded-control border border-border bg-white p-4"
+      title={description}
+    >
       <div>
         <p className="text-xs font-medium text-slate-500">{label}</p>
         <p className="mt-2 text-2xl font-semibold tabular-nums text-slate-900">
@@ -83,12 +86,22 @@ function formatPercent(value) {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value))}%`
 }
 
+function formatR2(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return 'Not meaningful'
+  }
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(Number(value))
+}
+
 function createChartData(forecast, coverageVerified) {
   if (!forecast) return []
 
-  const observed = (forecast.historical ?? []).filter(
-    (point) => Number(point.actual_demand) > 0,
-  )
+  const observed = (forecast.historical ?? []).filter((point) => (
+    Number.isFinite(Number(point.actual_demand))
+    && (coverageVerified
+      ? Number(point.actual_demand) >= 0
+      : Number(point.actual_demand) > 0)
+  ))
   const predictions = coverageVerified
     && forecast.coverage_status === 'verified'
     && forecast.status === 'ready'
@@ -211,19 +224,40 @@ function ForecastingPage({ page }) {
 
   const products = overview?.products ?? []
   const coverageVerified = overview?.coverage?.status === 'verified'
+  const coverageWarning = overview?.coverage?.warning ?? COVERAGE_WARNING
   const forecastCoverageVerified = coverageVerified
     && forecast?.coverage_status === 'verified'
   const validatedModels = coverageVerified
     && performance?.coverage?.status === 'verified'
     ? (performance.models ?? []).filter(
       (model) => model.coverage_status === 'verified'
+        && model.evaluation_status === 'validated'
         && model.training_run_id
-        && model.training_data_through < model.evaluation_test_from
+        && Number.isInteger(model.training_observations)
+        && Number.isInteger(model.test_observations)
+        && model.test_observations === model.selected_test_predictions?.length
+        && model.training_data_through < model.validation_data_from
+        && model.model_fit_data_through < model.evaluation_test_from
         && model.evaluation_test_from <= model.evaluation_test_through
         && model.evaluation_test_from
-        && model.evaluation_test_through,
+        && model.evaluation_test_through
+        && model.selected_test_metrics
+        && Array.isArray(model.model_comparison),
     )
     : []
+  const selectedProduct = products.find(
+    (product) => String(product.product_id) === String(productId),
+  )
+  const selectedPerformanceModel = validatedModels.find(
+    (model) => String(model.product_id) === String(productId),
+  )
+  const evaluationUnavailableReason = !coverageVerified
+    ? performance?.reason ?? coverageWarning
+    : selectedProduct?.readiness === 'insufficient_history'
+      ? `Insufficient verified history. ${(selectedProduct.reasons ?? []).join(' ')}`
+      : selectedProduct?.model_status === 'unvalidated'
+        ? 'The stored model artifact does not contain a fully validated chronological holdout evaluation.'
+        : 'No successful chronological holdout evaluation is available for this product.'
   const recommendationProducts = (recommendations?.products ?? []).map((item) => {
     if (coverageVerified && recommendations?.coverage?.status === 'verified') {
       return item
@@ -250,8 +284,8 @@ function ForecastingPage({ page }) {
       predicted_demand: null,
       projected_stock_after_horizon: null,
       reason: atReorderLevel
-        ? `Current on-hand stock is at or below the configured reorder level. ${COVERAGE_WARNING}`
-        : COVERAGE_WARNING,
+        ? `Current on-hand stock is at or below the configured reorder level. ${coverageWarning}`
+        : coverageWarning,
     }
   })
   const chartData = useMemo(() => {
@@ -285,7 +319,6 @@ function ForecastingPage({ page }) {
           {error}
         </p>
       )}
-
       <Card className="p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -383,9 +416,11 @@ function ForecastingPage({ page }) {
               <p className="mt-1 text-sm text-slate-500">
                 Historical demand is calculated from completed sales records. Dates without recorded sales are treated as missing unless data completeness has been verified. Forecasts begin after the latest date with verified sales coverage.
               </p>
-              <p className="mt-2 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800" role="status">
-                Daily sales coverage is not currently tracked. A date without a sales record may indicate missing data rather than zero demand. Forecasting requires verified data completeness.
-              </p>
+              {!coverageVerified && (
+                <p className="mt-2 rounded-control border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-800" role="status">
+                  Daily sales coverage is not currently tracked. A date without a sales record may indicate missing data rather than zero demand. Forecasting requires verified data completeness.
+                </p>
+              )}
             </div>
             <label className="text-xs font-medium text-slate-600">
               Product
@@ -530,41 +565,171 @@ function ForecastingPage({ page }) {
           <div className="mb-5">
             <h2 className="text-lg font-semibold text-slate-900">Model performance</h2>
             <p className="mt-1 text-sm text-slate-500">
-              {validatedModels.length
-                ? 'Metrics are from each model’s chronological holdout test period.'
-                : 'Model evaluation metrics will be displayed after a model has been successfully trained and evaluated using a chronological holdout dataset. No validated evaluation results are currently available.'}
+              Metrics are shown for the selected product only after a successful chronological holdout evaluation.
             </p>
           </div>
           {loading ? (
             <p className="text-sm text-slate-500">Loading evaluation results…</p>
-          ) : validatedModels.length ? (
-            <div className="space-y-3">
-              {validatedModels.map((model) => (
-                <div
-                  key={model.product_id}
-                  className="rounded-control border border-border p-3"
-                >
-                  <p className="font-medium text-slate-900">{model.product_name}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {model.algorithm.replaceAll('_', ' ')} · test MAE{' '}
-                    {formatUnits(model.selected_test_metrics?.mae)} · RMSE{' '}
-                    {formatUnits(model.selected_test_metrics?.rmse)} · MAPE{' '}
-                    {formatPercent(model.selected_test_metrics?.mape)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Test {model.evaluation_test_from}–{model.evaluation_test_through} · run {model.training_run_id}
+          ) : selectedPerformanceModel ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 rounded-control border border-border p-4">
+                <div>
+                  <h3 className="font-semibold text-slate-900">
+                    {selectedPerformanceModel.product_name}
+                  </h3>
+                  <p className="mt-1 text-sm capitalize text-slate-600">
+                    {selectedPerformanceModel.algorithm.replaceAll('_', ' ')}
                   </p>
                 </div>
-              ))}
+                <span className="rounded-full bg-accent-50 px-3 py-1 text-xs font-medium text-accent-700">
+                  Chronological holdout validated
+                </span>
+                {selectedPerformanceModel.coverage_source === 'synthetic_demo' && (
+                  <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
+                    Synthetic demo data
+                  </span>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Metric
+                  label="MAE · units/day"
+                  value={formatUnits(selectedPerformanceModel.selected_test_metrics.mae)}
+                  icon={ChartNoAxesCombined}
+                  tone="brand"
+                  description="Average absolute daily demand error on the unseen holdout. Lower is better."
+                />
+                <Metric
+                  label="RMSE · units/day"
+                  value={formatUnits(selectedPerformanceModel.selected_test_metrics.rmse)}
+                  icon={ChartNoAxesCombined}
+                  tone="rose"
+                  description="Root mean squared holdout error in units/day; larger errors are penalized more."
+                />
+                <Metric
+                  label="MAPE"
+                  value={formatPercent(selectedPerformanceModel.selected_test_metrics.mape)}
+                  icon={ChartNoAxesCombined}
+                  tone="amber"
+                  description={`Percentage error over ${selectedPerformanceModel.selected_test_metrics.mape_observations} non-zero actual holdout observations.`}
+                />
+                <Metric
+                  label="sMAPE"
+                  value={formatPercent(selectedPerformanceModel.selected_test_metrics.smape)}
+                  icon={ChartNoAxesCombined}
+                  tone="teal"
+                  description="Symmetric percentage error over the full holdout; zero/zero pairs contribute zero."
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-control bg-slate-50 p-3 text-sm text-slate-600">
+                <span>
+                  <strong className="font-medium text-slate-800">R²:</strong>{' '}
+                  {formatR2(selectedPerformanceModel.selected_test_metrics.r2)}
+                </span>
+                <span>
+                  <strong className="font-medium text-slate-800">Model fit:</strong>{' '}
+                  {selectedPerformanceModel.model_fit_observations} observations through {selectedPerformanceModel.model_fit_data_through}
+                </span>
+                <span>
+                  <strong className="font-medium text-slate-800">Holdout:</strong>{' '}
+                  {selectedPerformanceModel.test_observations} observations, {selectedPerformanceModel.evaluation_test_from} to {selectedPerformanceModel.evaluation_test_through}
+                </span>
+              </div>
+              <p className="text-xs leading-5 text-slate-500">
+                Training set: {selectedPerformanceModel.training_observations} observations ({selectedPerformanceModel.training_data_from} to {selectedPerformanceModel.training_data_through}). Validation set: {selectedPerformanceModel.validation_observations} observations ({selectedPerformanceModel.validation_data_from} to {selectedPerformanceModel.validation_data_through}); candidates were selected using validation MAE, not test results.
+              </p>
+
+              <div>
+                <h4 className="mb-2 text-sm font-semibold text-slate-800">
+                  Actual vs. predicted demand · holdout
+                </h4>
+                <ResponsiveContainer width="100%" height={280}>
+                  <LineChart
+                    data={selectedPerformanceModel.selected_test_predictions}
+                    margin={{ top: 8, right: 12, bottom: 4, left: 4 }}
+                  >
+                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="date"
+                      tickFormatter={formatDate}
+                      tick={{ fill: 'var(--chart-axis)', fontSize: 12 }}
+                    />
+                    <YAxis
+                      tickFormatter={formatUnits}
+                      tick={{ fill: 'var(--chart-axis)', fontSize: 12 }}
+                    />
+                    <Tooltip
+                      labelFormatter={formatDate}
+                      formatter={(value, name) => [
+                        formatUnits(value),
+                        name === 'actual_demand' ? 'Actual demand' : 'Predicted demand',
+                      ]}
+                    />
+                    <Legend formatter={(name) => (
+                      name === 'actual_demand' ? 'Actual demand' : 'Predicted demand'
+                    )} />
+                    <Line
+                      dataKey="actual_demand"
+                      name="actual_demand"
+                      type="monotone"
+                      stroke="var(--chart-primary)"
+                      strokeWidth={2.5}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      dataKey="predicted_demand"
+                      name="predicted_demand"
+                      type="monotone"
+                      stroke="var(--chart-secondary)"
+                      strokeWidth={2.5}
+                      strokeDasharray="6 4"
+                      dot={{ r: 3 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="overflow-x-auto">
+                <h4 className="mb-2 text-sm font-semibold text-slate-800">
+                  Models compared on the same holdout
+                </h4>
+                <table className="min-w-full divide-y divide-border text-left text-sm">
+                  <thead>
+                    <tr className="text-xs text-slate-500">
+                      <th className="py-2 pr-4 font-medium">Model</th>
+                      <th className="px-3 py-2 font-medium">MAE</th>
+                      <th className="px-3 py-2 font-medium">RMSE</th>
+                      <th className="px-3 py-2 font-medium">MAPE</th>
+                      <th className="px-3 py-2 font-medium">Selection</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border text-slate-700">
+                    {selectedPerformanceModel.model_comparison.map((comparison) => (
+                      <tr key={comparison.algorithm}>
+                        <th className="py-2 pr-4 font-medium capitalize">
+                          {comparison.algorithm.replaceAll('_', ' ')}
+                        </th>
+                        <td className="px-3 py-2 tabular-nums">{formatUnits(comparison.metrics.mae)}</td>
+                        <td className="px-3 py-2 tabular-nums">{formatUnits(comparison.metrics.rmse)}</td>
+                        <td className="px-3 py-2 tabular-nums">{formatPercent(comparison.metrics.mape)}</td>
+                        <td className="px-3 py-2">
+                          {comparison.selected ? 'Selected using validation MAE' : 'Compared'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : (
             <ChartEmpty>
-              Model evaluation metrics will be displayed after a model has been successfully trained and evaluated using a chronological holdout dataset. No validated evaluation results are currently available.
+              <span>
+                {evaluationUnavailableReason} No evaluation scores are shown until trusted history is available and the model completes a validated chronological holdout test.
+              </span>
             </ChartEmpty>
           )}
-          {validatedModels.some(
-            (model) => !model.selected_beats_baseline_on_validation,
-          ) && (
+          {selectedPerformanceModel
+            && !selectedPerformanceModel.selected_beats_baseline_on_validation && (
             <p className="mt-3 text-xs leading-5 text-slate-500">
               The selected moving-average baseline did not lose to a candidate on validation; a more complex model is not used without improvement.
             </p>
