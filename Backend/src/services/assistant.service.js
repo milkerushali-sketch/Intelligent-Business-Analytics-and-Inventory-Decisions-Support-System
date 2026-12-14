@@ -246,11 +246,11 @@ export function createBusinessContextLoader({
   };
 }
 
-const loadBusinessContext = createBusinessContextLoader();
+export const loadBusinessContext = createBusinessContextLoader();
 
 export function getAssistantStatus() {
-  const status = getWatsonxStatus();
-  const fallbackStatus = getGeminiStatus();
+  const status = getGeminiStatus();
+  const fallbackStatus = getWatsonxStatus();
   return {
     status,
     available: status === 'available' || fallbackStatus === 'available',

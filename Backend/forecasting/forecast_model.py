@@ -16,7 +16,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 
-MODEL_VERSION = "daily-demand-v2-verified-coverage"
+LEGACY_MODEL_VERSION = "daily-demand-v2-verified-coverage"
+MODEL_VERSION = "daily-demand-v3-chronological-evaluation"
 MIN_HISTORY_DAYS = 56
 MIN_POSITIVE_DEMAND_DAYS = 8
 MIN_TRAIN_SAMPLES = 21
@@ -229,6 +230,22 @@ def calculate_metrics(actual, predicted):
         raise ValueError("Evaluation observations must be finite, non-negative, and aligned.")
 
     nonzero_actual = actual != 0
+    symmetric_denominator = np.abs(actual) + np.abs(predicted)
+    symmetric_percentage_errors = np.divide(
+        2 * np.abs(actual - predicted),
+        symmetric_denominator,
+        out=np.zeros_like(actual),
+        where=symmetric_denominator > 0,
+    )
+    actual_variance = float(np.sum((actual - np.mean(actual)) ** 2))
+    r_squared = (
+        float(
+            1
+            - np.sum((actual - predicted) ** 2) / actual_variance
+        )
+        if actual.size >= 2 and actual_variance > 0
+        else None
+    )
     mape = (
         float(
             np.mean(
@@ -246,6 +263,9 @@ def calculate_metrics(actual, predicted):
         "rmse": float(np.sqrt(mean_squared_error(actual, predicted))),
         "mape": mape,
         "mape_observations": int(nonzero_actual.sum()),
+        "smape": float(np.mean(symmetric_percentage_errors) * 100),
+        "r2": r_squared,
+        "observations": int(actual.size),
     }
 
 
@@ -313,6 +333,7 @@ def train_product(
     history,
     as_of_date=None,
     verified_coverage_dates=None,
+    coverage_source="business",
 ):
     daily, stats = normalize_history(
         history,
@@ -406,14 +427,54 @@ def train_product(
         baseline_test_prediction,
     )
 
-    estimator = None
-    if selected_algorithm == "moving_average_7_day":
-        test_metrics = baseline_test_metrics
-    else:
-        estimator = fitted_candidates[selected_algorithm]
-        estimator.fit(features.iloc[:validation_end], targets[:validation_end])
-        test_prediction = estimator.predict(features.iloc[validation_end:])
-        test_metrics = calculate_metrics(test_actual, test_prediction)
+    test_comparisons = [{
+        "algorithm": "moving_average_7_day",
+        "selected": selected_algorithm == "moving_average_7_day",
+        "metrics": baseline_test_metrics,
+    }]
+    selected_estimator = None
+    selected_test_prediction = baseline_test_prediction
+    for name, candidate in fitted_candidates.items():
+        candidate.fit(features.iloc[:validation_end], targets[:validation_end])
+        candidate_test_prediction = np.maximum(
+            0,
+            candidate.predict(features.iloc[validation_end:]),
+        )
+        candidate_metrics = calculate_metrics(
+            test_actual,
+            candidate_test_prediction,
+        )
+        test_comparisons.append({
+            "algorithm": name,
+            "selected": name == selected_algorithm,
+            "metrics": candidate_metrics,
+        })
+        if name == selected_algorithm:
+            selected_estimator = candidate
+            selected_test_prediction = candidate_test_prediction
+
+    estimator = (
+        selected_estimator
+        if selected_algorithm != "moving_average_7_day"
+        else None
+    )
+    test_metrics = next(
+        comparison["metrics"]
+        for comparison in test_comparisons
+        if comparison["algorithm"] == selected_algorithm
+    )
+    test_predictions = [
+        {
+            "date": daily.index[index].date().isoformat(),
+            "actual_demand": float(actual),
+            "predicted_demand": float(predicted),
+        }
+        for index, actual, predicted in zip(
+            test_indices,
+            test_actual,
+            selected_test_prediction,
+        )
+    ]
 
     metadata = {
         "model_version": MODEL_VERSION,
@@ -422,24 +483,43 @@ def train_product(
         "product_id": str(product["product_id"]),
         "algorithm": selected_algorithm,
         "coverage_status": stats["coverage_status"],
+        "coverage_source": coverage_source,
         "verified_coverage_from": stats["first_date"],
         "latest_verified_coverage_date": stats["latest_verified_date"],
         "trained_at": pd.Timestamp.now(tz="UTC").isoformat(),
-        "training_data_from": stats["first_date"],
+        "training_data_from": daily.index[
+            target_indices[0]
+        ].date().isoformat(),
         "training_data_through": daily.index[
+            target_indices[train_end - 1]
+        ].date().isoformat(),
+        "training_observations": len(split["train"]),
+        "validation_data_from": daily.index[
+            target_indices[train_end]
+        ].date().isoformat(),
+        "validation_data_through": daily.index[
             target_indices[validation_end - 1]
         ].date().isoformat(),
+        "validation_observations": len(split["validation"]),
+        "model_fit_data_through": daily.index[
+            target_indices[validation_end - 1]
+        ].date().isoformat(),
+        "model_fit_observations": validation_end,
         "evaluation_test_from": daily.index[test_indices[0]].date().isoformat(),
         "evaluation_test_through": daily.index[test_indices[-1]].date().isoformat(),
         "evaluation_method": "chronological_rolling_one_day_ahead",
+        "evaluation_horizon_days": len(test_indices),
+        "test_observations": len(test_indices),
         "training_as_of_date": stats["as_of_date"],
         "last_completed_sale_date": stats["last_verified_sale_date"],
         "history_days": stats["calendar_days"],
         "positive_demand_days": stats["positive_demand_days"],
-        "evaluation_horizon_days": EVALUATION_HORIZON_DAYS,
         "validation_metrics": validation_scores,
         "selected_test_metrics": test_metrics,
         "baseline_test_metrics": baseline_test_metrics,
+        "model_comparison": test_comparisons,
+        "selected_test_predictions": test_predictions,
+        "model_selection_metric": "validation_mae",
         "selected_beats_baseline_on_validation": (
             selected_algorithm != "moving_average_7_day"
         ),
@@ -457,6 +537,12 @@ def train_product(
         "validation_metrics": validation_scores,
         "selected_test_metrics": test_metrics,
         "baseline_test_metrics": baseline_test_metrics,
+        "model_comparison": test_comparisons,
+        "selected_test_predictions": test_predictions,
+        "training_observations": len(split["train"]),
+        "validation_observations": len(split["validation"]),
+        "model_fit_observations": validation_end,
+        "test_observations": len(test_indices),
     }
 
 
@@ -505,7 +591,10 @@ def forecast_product(
         or metadata.get("product_id") != str(product["product_id"])
     ):
         return {**base, "status": "unvalidated_model"}
-    if metadata.get("model_version") != MODEL_VERSION:
+    if metadata.get("model_version") not in {
+        LEGACY_MODEL_VERSION,
+        MODEL_VERSION,
+    }:
         return {**base, "status": "model_version_mismatch"}
 
     model_path = product_directory(business_id, product["product_id"]) / "model.joblib"
@@ -566,6 +655,7 @@ def run(payload):
                 histories.get(str(product["product_id"]), []),
                 payload.get("as_of_date"),
                 payload.get("verified_coverage_dates"),
+                payload.get("coverage_source", "business"),
             )
             for product in products
         ]

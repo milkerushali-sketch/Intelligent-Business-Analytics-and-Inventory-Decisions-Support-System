@@ -2,6 +2,10 @@
 
 The exported workflows are in `workflows/`:
 
+- `business-insights.json` accepts an authenticated webhook with a question,
+  retrieves the backend's bounded authorized business context, conditionally
+  marks inventory alerts, and calls the existing assistant API for Gemini-first
+  business insights. It does not duplicate AI processing.
 - `inventory-alerts.json` accepts authenticated low-stock and out-of-stock
   events, validates the fields and stock thresholds, deduplicates event IDs,
   records accepted alerts in the n8n execution output, and responds to the API.
@@ -38,6 +42,40 @@ Keep the n8n endpoint on HTTPS when it is reachable outside localhost. Keep
 the token only in backend and n8n credential storage; never put it in frontend
 configuration, source control, or a request URL. Restrict access to execution
 history because it contains product and stock data.
+
+## Business insights workflow
+
+Import `workflows/business-insights.json` and configure:
+
+1. On the Render backend, set `N8N_AUTOMATION_TOKEN` to a random secret with at
+   least 32 bytes and `N8N_AUTOMATION_BUSINESS_ID` to the one business this
+   integration may access. These are separate from the inventory-alert token.
+2. In n8n, create an HTTP Header Auth credential for the webhook with header
+   name `x-workflow-token` and a separate random value.
+3. Configure the **Receive business question** Webhook node to use that
+   credential.
+4. Create an HTTP Header Auth credential with header name `Authorization` and
+   value `Bearer <N8N_AUTOMATION_TOKEN>`. Select it on both backend HTTP Request
+   nodes.
+5. Add the non-secret n8n variable `BACKEND_API_URL` with the deployed backend
+   origin, without a trailing slash. The workflow calls the existing
+   `/api/automation/context` and `/api/automation/assistant` endpoints.
+6. Disable saving successful, failed, and manual execution data. The context
+   request contains business records, so executions must not persist input or
+   node output.
+7. Test with an authorized business question, then activate the workflow. The
+   webhook request is authenticated independently from the backend service
+   token. Do not send backend credentials in webhook payloads.
+
+The API credential is read-only and hard-scoped to one business on the backend.
+The caller cannot choose or override the authorized business. The webhook
+accepts a question and optional recent conversation history only. The backend
+performs the actual Gemini/Watsonx provider selection.
+
+The workflow diagram is in `diagrams/business-insights-workflow.md`.
+Importing the export does not activate or execute it. This repository does not
+bundle n8n; successful import and execution must be verified in the target n8n
+instance.
 
 The primary workflow keeps a bounded set of the last 5,000 event IDs in n8n
 workflow static data. It persists after successful production executions;

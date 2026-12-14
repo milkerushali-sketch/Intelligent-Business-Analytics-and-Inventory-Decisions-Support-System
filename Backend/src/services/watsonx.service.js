@@ -4,13 +4,17 @@ const REQUEST_TIMEOUT_MS = 15000;
 
 export class WatsonxIntegrationError extends Error {
   constructor(status, details = {}) {
-    super('IBM watsonx.ai is unavailable.');
+    super('IBM watsonx.ai is unavailable.', { cause: details.cause });
     this.name = 'WatsonxIntegrationError';
     this.status = status;
     this.retryable = details.retryable ?? false;
     this.httpStatus = details.httpStatus ?? null;
     this.retryAfter = details.retryAfter ?? null;
     this.providerCode = details.providerCode ?? null;
+    this.failureType = details.failureType ?? 'unknown';
+    this.exceptionName = details.exceptionName ?? details.cause?.name ?? null;
+    this.networkCode = details.networkCode ?? null;
+    this.diagnostic = details.diagnostic ?? null;
   }
 }
 
@@ -78,6 +82,19 @@ function statusForProviderResponse(status, providerCode) {
   if (isUsageLimitCode(providerCode)) return 'usage_limit';
   if (status === 400 || status === 404 || status === 422) return 'invalid_request';
   return 'unavailable';
+}
+
+function safeDiagnostic(error) {
+  let message = typeof error?.message === 'string'
+    ? error.message
+    : 'watsonx.ai request failed without an error message.';
+  if (env.watsonxApiKey) message = message.replaceAll(env.watsonxApiKey, '[REDACTED]');
+  return message
+    .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
+    .replace(/(apikey|authorization)\s*[:=]\s*[^,\s]+/gi, '$1=[REDACTED]')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, '[PROVIDER_URL]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .slice(0, 240);
 }
 
 async function generateText(input, maxNewTokens, signal) {
@@ -171,13 +188,29 @@ async function generateText(input, maxNewTokens, signal) {
     return text;
   } catch (error) {
     if (error instanceof WatsonxIntegrationError) throw error;
-    if (signal?.aborted) throw new WatsonxIntegrationError('cancelled');
     const timedOut = error.name === 'AbortError' || error.name === 'TimeoutError';
+    let networkCode = null;
+    for (let cause = error, depth = 0; cause && !networkCode && depth < 5; depth += 1) {
+      if (typeof cause.code === 'string') networkCode = cause.code.slice(0, 100);
+      cause = cause.cause;
+    }
     const networkFailure = error instanceof TypeError
       || ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENOTFOUND']
-        .includes(error.cause?.code);
-    throw new WatsonxIntegrationError('unavailable', {
+        .includes(networkCode);
+    const failureType = timedOut
+      ? 'timeout'
+      : networkFailure
+        ? 'network'
+        : error instanceof SyntaxError
+          ? 'invalid_response'
+          : 'unknown';
+    throw new WatsonxIntegrationError(signal?.aborted ? 'cancelled' : 'unavailable', {
+      cause: error,
       retryable: timedOut || networkFailure || error instanceof SyntaxError,
+      failureType: signal?.aborted ? 'cancelled' : failureType,
+      exceptionName: error.name ?? 'Error',
+      networkCode,
+      diagnostic: safeDiagnostic(error),
     });
   }
 }

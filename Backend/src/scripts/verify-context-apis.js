@@ -156,7 +156,7 @@ async function verifyContextApis() {
     }
 
     console.log(
-      `Forecast and assistant API verification passed: empty business readiness, model/recommendation states, invalid product, training gate, and assistant status. watsonx=${assistantStatus.body.data.status}.`,
+      `Forecast and assistant API verification passed: empty business readiness, model/recommendation states, invalid product, training gate, and assistant status. gemini=${assistantStatus.body.data.status}.`,
     );
     console.log('Temporary user and business fixtures were rolled back.');
   } finally {

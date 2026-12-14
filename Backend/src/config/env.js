@@ -14,6 +14,8 @@ export const env = {
   sessionSecret: process.env.SESSION_SECRET ?? '',
   inventoryAlertWebhookUrl: process.env.INVENTORY_ALERT_WEBHOOK_URL ?? '',
   inventoryAlertWebhookToken: process.env.INVENTORY_ALERT_WEBHOOK_TOKEN ?? '',
+  n8nAutomationToken: process.env.N8N_AUTOMATION_TOKEN ?? '',
+  n8nAutomationBusinessId: process.env.N8N_AUTOMATION_BUSINESS_ID ?? '',
   forecastPythonExecutable:
     process.env.FORECAST_PYTHON_EXECUTABLE ?? 'python',
   forecastArtifactsDirectory: process.env.FORECAST_ARTIFACTS_DIR ?? '',

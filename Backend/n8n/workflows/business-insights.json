@@ -1,0 +1,460 @@
+{
+  "name": "Authorized business insights",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "business-insights",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c0bb4d3e-0638-4908-a248-909c12dc362a",
+      "name": "Receive business question",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 300],
+      "webhookId": "19e562f7-5873-4fe9-8d16-1153987f155e"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $json.body;\nconst errors = [];\nif (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {\n  return { json: { valid: false, error: 'invalid_request', details: ['body_must_be_object'] } };\n}\nconst allowed = new Set(['question', 'history']);\nif (Object.keys(payload).some((key) => !allowed.has(key))) errors.push('unsupported_fields');\nif (typeof payload.question !== 'string' || payload.question.trim().length < 1 || payload.question.trim().length > 1000) {\n  errors.push('invalid_question');\n}\nconst history = payload.history ?? [];\nif (!Array.isArray(history) || history.length > 3) {\n  errors.push('invalid_history');\n} else if (history.some((item) => item === null || typeof item !== 'object' || Array.isArray(item)\n  || !['user', 'assistant'].includes(item.role) || typeof item.content !== 'string'\n  || item.content.trim().length < 1 || item.content.length > 300)) {\n  errors.push('invalid_history_message');\n}\nif (errors.length) return { json: { valid: false, error: 'invalid_request', details: errors } };\nreturn { json: { valid: true, question: payload.question.trim(), history: history.map(({ role, content }) => ({ role, content: content.trim() })) } };"
+      },
+      "id": "5c46e1e7-8551-4e49-8a7f-7dcd37b12f01",
+      "name": "Validate business question",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "27d5171e-ebbd-4c54-8d6e-1e4dd1a4434e",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "98aa427a-5e4d-40c3-9af0-314bf7e59119",
+      "name": "Question valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, status: 'rejected', error: $json.error, details: $json.details } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "57b51f52-5923-46ed-8635-8ac34ea83723",
+      "name": "Reject invalid question",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 500]
+    },
+    {
+      "parameters": {
+        "url": "={{ $vars.BACKEND_API_URL + '/api/automation/context' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "867cc9c0-853e-4587-b57f-69cf7d5fcf51",
+      "name": "Retrieve authorized inventory and sales",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 220],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const context = $json.data ?? $json;\nconst alerts = context.inventory_alerts;\nif (!alerts || !context.completed_sales || !context.inventory) {\n  return { json: { contextValid: false, error: 'backend_context_invalid', error_type: 'InvalidBackendResponse' } };\n}\nconst lowStock = alerts.low_stock ?? {};\nconst outOfStock = alerts.out_of_stock ?? {};\nconst lowCount = Number(lowStock.total_products ?? lowStock.products?.length ?? 0);\nconst outCount = Number(outOfStock.total_products ?? outOfStock.products?.length ?? 0);\nconst products = [...(outOfStock.products ?? []), ...(lowStock.products ?? [])]\n  .slice(0, 5)\n  .map((product) => product.product_name ?? product.name)\n  .filter((name) => typeof name === 'string');\nreturn { json: {\n  contextValid: true,\n  inventoryAttention: {\n    required: lowCount > 0 || outCount > 0,\n    lowStockCount: lowCount,\n    outOfStockCount: outCount,\n    products,\n  },\n} };"
+      },
+      "id": "22ba88bf-9b25-4938-83c4-37091e15bfed",
+      "name": "Summarize inventory attention",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9bfae72c-cf7c-4c65-864a-1eec2e01baee",
+              "leftValue": "={{ $json.contextValid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3e053959-ccbf-4a07-9a2c-b6ad1f190012",
+      "name": "Business context valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1440, 220]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ok: false, status: 'failed', error: $json.error ?? 'backend_context_invalid', error_type: $json.error_type ?? 'InvalidBackendResponse' } };"
+      },
+      "id": "0df9e531-5d7d-4c87-8415-15dc1a11a078",
+      "name": "Mark invalid context response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1680, 480]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ea32e426-4a09-4a95-85c3-b9a8b7efce9e",
+              "leftValue": "={{ $json.inventoryAttention.required }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "27561684-7ed9-42ed-a571-399f02c2f542",
+      "name": "Inventory needs attention?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1680, 180]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ...$json, inventoryDecision: 'attention_required' } };"
+      },
+      "id": "8510fdb5-594f-440c-9e08-e24ab6835da6",
+      "name": "Mark inventory attention required",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 80]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ...$json, inventoryDecision: 'no_active_inventory_alerts' } };"
+      },
+      "id": "8b80aa28-5728-4df3-9235-8e98ab4bac5b",
+      "name": "Mark no active inventory alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1920, 280]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Validate business question').first().json;\nreturn { json: {\n  question: request.question,\n  history: request.history,\n  inventoryDecision: $json.inventoryDecision,\n  inventoryAttention: $json.inventoryAttention,\n} };"
+      },
+      "id": "8c4ac29b-bb15-44cc-bc80-f1a30fb9f52d",
+      "name": "Prepare assistant request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2160, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.BACKEND_API_URL + '/api/automation/assistant' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { question: $json.question, history: $json.history } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "b324112b-7ca1-4b79-9ff9-6d3bc922958c",
+      "name": "Generate insight with backend assistant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2400, 180],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, status: 'answered', answer: $json.data.answer, provider: $json.data.provider, fallbackUsed: $json.data.fallbackUsed, inventoryDecision: $('Prepare assistant request').first().json.inventoryDecision, inventoryAttention: $('Prepare assistant request').first().json.inventoryAttention } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "65fa5cb4-9f48-4efb-9706-7296e422eff9",
+      "name": "Return business insight",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2640, 100]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const error = $json.error ?? {};\nreturn { json: { ok: false, status: 'failed', error: 'backend_request_failed', error_type: typeof error.name === 'string' ? error.name.slice(0, 80) : 'BackendRequestError' } };"
+      },
+      "id": "75885e68-9bdf-49ac-b56c-78bbf047c875",
+      "name": "Sanitize backend failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2400, 500]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, status: $json.status, error: $json.error, error_type: $json.error_type } }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "7ef6940f-35c8-49ea-9273-6cd8f7e296d7",
+      "name": "Return safe failure status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2640, 500]
+    }
+  ],
+  "connections": {
+    "Receive business question": {
+      "main": [
+        [
+          {
+            "node": "Validate business question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate business question": {
+      "main": [
+        [
+          {
+            "node": "Question valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question valid?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve authorized inventory and sales",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve authorized inventory and sales": {
+      "main": [
+        [
+          {
+            "node": "Summarize inventory attention",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sanitize backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize inventory attention": {
+      "main": [
+        [
+          {
+            "node": "Business context valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business context valid?": {
+      "main": [
+        [
+          {
+            "node": "Inventory needs attention?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark invalid context response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark invalid context response": {
+      "main": [
+        [
+          {
+            "node": "Return safe failure status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inventory needs attention?": {
+      "main": [
+        [
+          {
+            "node": "Mark inventory attention required",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark no active inventory alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark inventory attention required": {
+      "main": [
+        [
+          {
+            "node": "Prepare assistant request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark no active inventory alerts": {
+      "main": [
+        [
+          {
+            "node": "Prepare assistant request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare assistant request": {
+      "main": [
+        [
+          {
+            "node": "Generate insight with backend assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate insight with backend assistant": {
+      "main": [
+        [
+          {
+            "node": "Return business insight",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sanitize backend failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize backend failure": {
+      "main": [
+        [
+          {
+            "node": "Return safe failure status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "versionId": "b3ce534f-3d5d-4bb3-9cdc-627013fc72b8",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

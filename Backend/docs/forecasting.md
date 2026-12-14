@@ -44,24 +44,31 @@ created by the forecasting module.
   the same date are summed.
 - The `sales` table stores individual transactions; the sales API inserts a
   completed sale but does not record that a business-day import or close is
-  complete. The current schema has no import log, daily coverage marker, or
-  other reliable completeness indicator. Dates without sale rows are
-  therefore missing observations, not zero demand.
-- Until trusted daily coverage is available, the forecasting API reports
-  coverage as untracked, excludes products from training, returns no forecast
-  or holdout metrics, and displays only recorded completed-sale observations.
-  Existing model artifacts without verified-coverage provenance are not
-  treated as validated models.
-- Correctly representing verified zero-demand days requires a new
-  business-scoped daily coverage ledger, with a coverage date, completion
-  status, source/import reference, and verification timestamp. An authorized
-  sales-import or daily-close process must mark a date complete only after
-  reconciling its source; a complete date with no completed sale then means
-  zero demand. This requires a schema migration and ingestion-process
-  integration. No migration has been added or applied.
+  complete. Migration `006_verified_sales_coverage.sql` adds the
+  business-scoped `business_daily_sales_coverage` ledger and sales provenance
+  fields. Existing sales default to `data_source='business'` and are not
+  retroactively marked complete. A missing ledger row remains unverified, not
+  zero demand.
+- Only a complete ledger row whose source matches the sales records can
+  authorize zero-demand inference. For `synthetic_demo`, forecasts include
+  only rows with the same dataset reference; older sample sales remain intact
+  but are not mixed into this forecast series. Non-demo businesses remain
+  unverified until a trusted sales import or daily-close process records and
+  reconciles their coverage.
+- The dedicated local demo seed creates deterministic, explicitly labelled
+  synthetic sales for the existing 12 PBI sample products and records each
+  covered day, including dates on which an individual product has zero
+  demand. It refuses non-development or non-local databases, checks the
+  existing demo account and product markers, never creates another account or
+  business, and does not alter existing transactions, products, or stock.
 - Invalid dates, non-numeric quantities, and negative quantities are excluded
   by the Python preprocessing function. Input statistics include invalid-row
   counts.
+- Until trusted daily coverage is available for a business, the forecasting
+  API excludes its sales from training, returns no forecast or holdout metrics,
+  and displays only recorded completed-sale observations. Existing model
+  artifacts without verified-coverage provenance are not treated as validated
+  models.
 - Each product requires at least 56 verified consecutive calendar days and 8
   verified positive-demand days. At least 21 training samples must remain
   after feature generation and chronological validation/test holdouts.
@@ -88,23 +95,35 @@ training pipeline. Validation MAE selects a candidate only if it beats the
 moving-average baseline; otherwise the baseline remains selected. The chosen
 model is re-fitted on training plus validation data and measured on the
 untouched test period, whose first observation is later than the final
-training observation. The held-out metrics evaluate rolling one-day-ahead
-predictions; production multi-day forecasts are recursive and use prior
-predictions as later lag features. MAE, RMSE, and MAPE are persisted with a
-training-run ID, product/business identity, verified-coverage period, and
-explicit test-period boundaries. MAPE excludes zero-actual test observations
-and is unavailable when the holdout contains no non-zero actual demand.
+fit observation. All candidates and the baseline are compared on that same
+holdout; test results do not select the model. The held-out metrics evaluate
+rolling one-day-ahead predictions; production multi-day forecasts are
+recursive and use prior predictions as later lag features. MAE, RMSE, MAPE,
+sMAPE, R² when defined, sample counts, date boundaries, and each actual/
+predicted holdout point are persisted with a training-run ID,
+product/business identity, and verified-coverage provenance. MAPE excludes
+zero-actual test observations and is unavailable when the holdout contains no
+non-zero actual demand. sMAPE treats zero/zero pairs as zero error. R² is
+unavailable for a holdout with fewer than two observations or constant actual
+demand.
 
 MAE is the average absolute daily demand error in units; RMSE is also in units
 and penalizes larger errors more strongly. These metrics are not available
 until an eligible product has been trained on verified sales coverage and
 successfully evaluated. Forecast requests reuse the saved model and never
-trigger training.
+trigger training. The Model Performance panel shows only the selected
+product's validated holdout results, training/validation/test ranges, an
+actual-versus-predicted holdout chart, and models compared on the identical
+test period. Legacy verified model artifacts remain eligible for forecasting
+but are not displayed as fully validated Model Performance evaluations unless
+they contain the current evaluation metadata.
 
-The evaluation holdout is the final seven verified observations. The
-`training_data_through` metadata boundary is the final training-plus-validation
-observation, which must precede `evaluation_test_from`; metrics are produced
-only after predictions and held-out observations pass validation.
+The evaluation holdout is the final seven verified observations.
+`training_data_through` is the final training observation;
+`validation_data_through` / `model_fit_data_through` is the final
+training-plus-validation observation and must precede `evaluation_test_from`.
+Metrics are produced only after predictions and held-out observations pass
+validation.
 
 Model files and metadata are stored under
 `forecasting/artifacts/<business_id>/<product_id>/` by default. Configure
@@ -138,15 +157,23 @@ The training API returns HTTP 409 with per-product readiness details when no
 product can be trained, including when coverage is unverified. Do not send the
 training token to the frontend.
 
+For a fresh local development database, from `Backend` run `npm run db:migrate`,
+then `npm run db:seed:demo` to create the existing Power BI demo account and
+products, and finally `npm run db:seed:demo-forecast`. The latter
+requires the existing active demo owner membership and the marked
+`Power BI Sample Business`; it seeds a deterministic 120-day history ending
+yesterday (UTC) under source reference `demo-forecast-demand-v1`. Re-running
+it is idempotent and refuses conflicting records or another database.
+
 Node sends the worker a single JSON document over standard input. Training
 requests use `action: "train"` with product identifiers, per-product
 date/quantity aggregates, the database `as_of_date`, and trusted
-`verified_coverage_dates`; forecast requests use `action: "forecast"` or
+`verified_coverage_dates` and the ledger's source type; forecast requests use `action: "forecast"` or
 `"forecast_batch"` with the same aggregates and a validated horizon. The
-current backend has no source for `verified_coverage_dates` and therefore
-does not invoke training or forecasting. The Python process writes one JSON
-result to standard output and does not connect to PostgreSQL. Non-zero exits
-and timeouts are surfaced as a forecasting-service error.
+Node service reads coverage and sales from the same authorized business. The
+Python process writes one JSON result to standard output and does not connect
+to PostgreSQL. Non-zero exits and timeouts are surfaced as a
+forecasting-service error.
 
 ## API contract
 
@@ -159,7 +186,7 @@ Product forecasts accept `horizon_days=7`, `14`, or `30` (default 7).
 | GET | `/api/forecast/overview` | Data readiness and per-product training status |
 | GET | `/api/forecast/products/:id` | Actual daily history, forecast, and test metrics |
 | GET | `/api/forecast/recommendations` | Authorized on-hand inventory recommendations using validated forecasts |
-| GET | `/api/forecast/model-performance` | Persisted validation and test MAE/RMSE |
+| GET | `/api/forecast/model-performance` | Persisted chronological evaluation metrics, date/sample metadata, candidate comparison, and holdout predictions |
 | POST | `/api/forecast/train` | Protected, explicit model training |
 
 The internal recommendation calculation uses current on-hand stock and the
@@ -195,18 +222,18 @@ forecast/inventory snapshot and do not generate or replace numerical
 predictions. Missing configuration, timeout, or provider failure returns an
 explicit fallback explanation without failing the forecast request.
 
-## Current coverage limitation
+## Coverage and provenance limitation
 
-The schema and current sales-entry process do not prove complete daily sales
-coverage. Consequently, the existing records cannot establish a latest
-verified coverage date; it is reported as unavailable. No model is eligible,
-and no forecast or validated evaluation result is currently exposed. Recorded
-sale quantities remain available as observed history, while all absent dates
-remain missing.
+The demo history is synthetic and suitable only for demonstrating the
+forecasting workflow; it is not real customer data or evidence of expected
+retail performance. Its source is the deterministic generator in
+`src/services/demo-forecast-dataset.js`, not an external retail dataset. The
+generated products have weekday, intermittent-zero, and rising/declining
+demand patterns. Existing `PBI-*` sales stay unchanged and outside this
+forecast source.
 
-Do not treat synthetic demo records, a long date range, or persisted artifacts
-from the previous zero-fill model version as evidence of production readiness.
-After a coverage ledger and trusted close/import process are approved and
-implemented, backfill coverage only where source records can be reconciled,
-train on verified consecutive periods, and evaluate on a later chronological
-holdout before reporting metrics.
+For other businesses, the ordinary sales-entry process still does not verify
+daily completeness. Do not backfill their coverage from a long date range or
+from absent sales rows. Only an authorized, reconciled close/import process
+may mark those dates complete. Demo model scores must remain labelled
+synthetic and must never be used to claim production forecasting accuracy.

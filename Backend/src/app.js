@@ -8,6 +8,7 @@ import { denyBusinessApiUntilAuthConfigured } from './middleware/deny-business-a
 import { errorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
+import automationRouter from './routes/automation.routes.js';
 import authRouter from './routes/auth.routes.js';
 import alertRouter from './routes/alert.routes.js';
 import assistantRouter from './routes/assistant.routes.js';
@@ -27,6 +28,7 @@ app.use(cors({ origin: env.frontendUrl, credentials: true }));
 app.use(express.json({ limit: '10kb' }));
 app.use('/api', apiRateLimiter);
 app.use('/api', healthRouter);
+app.use('/api/automation', automationRouter);
 if (sessionMiddleware) {
   app.use('/api', sessionMiddleware);
   app.use('/api/auth', authRouter);

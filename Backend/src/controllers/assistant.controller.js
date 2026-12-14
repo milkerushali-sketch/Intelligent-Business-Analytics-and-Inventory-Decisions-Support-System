@@ -22,9 +22,9 @@ function sendIntegrationError(error, res, next) {
       message: error.status === 'invalid_request'
         ? 'The AI assistant request or provider configuration is invalid.'
         : error.status === 'misconfigured'
-          ? 'AI assistant provider configuration is invalid.'
+          ? 'Gemini provider configuration or permissions are invalid.'
           : error.status === 'not_configured'
-            ? 'IBM watsonx.ai is temporarily unavailable and the AI fallback is not configured.'
+            ? 'Gemini is temporarily unavailable and the watsonx.ai fallback is not configured.'
             : error.status === 'usage_limit'
               ? 'The AI assistant has reached a provider usage limit. Please try again later.'
               : 'The AI assistant is temporarily unavailable. Please try again later.',
@@ -56,9 +56,9 @@ export function getStatus(_req, res) {
   const message = integration.available
     ? null
     : integration.status === 'not_configured'
-      ? 'IBM watsonx.ai is not configured and the Gemini fallback is unavailable.'
+      ? 'Gemini is not configured and the watsonx.ai fallback is unavailable.'
       : integration.status === 'misconfigured'
-        ? 'IBM watsonx.ai configuration is incomplete and the Gemini fallback is unavailable.'
+        ? 'Gemini configuration is invalid and the watsonx.ai fallback is unavailable.'
         : null;
   return res.status(200).json({ data: { ...integration, message } });
 }
@@ -83,8 +83,8 @@ export async function postChat(req, res, next) {
     }
     if (result.status !== 'answered') {
       const message = result.status === 'misconfigured'
-        ? 'IBM watsonx.ai configuration is incomplete.'
-        : 'IBM watsonx.ai is not configured for this application.';
+        ? 'Gemini configuration is invalid and the watsonx.ai fallback is unavailable.'
+        : 'Gemini and watsonx.ai are not configured for this application.';
       return res.status(503).json({
         code: `AI_ASSISTANT_${result.status.toUpperCase()}`,
         message,

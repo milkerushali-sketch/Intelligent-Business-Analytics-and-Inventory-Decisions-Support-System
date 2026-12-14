@@ -9,8 +9,17 @@ import { explainForecast } from './watsonx.service.js';
 const MIN_HISTORY_DAYS = 56;
 const MIN_POSITIVE_DEMAND_DAYS = 8;
 const COVERAGE_WARNING = 'Daily sales coverage is not currently tracked. A date without a sales record may indicate missing data rather than zero demand. Forecasting requires verified data completeness.';
-const COVERAGE_STATUS = 'untracked';
-const MODEL_VERSION = 'daily-demand-v2-verified-coverage';
+const INCOMPLETE_COVERAGE_WARNING = 'Daily sales coverage contains an incomplete or unverified period. Missing dates are not treated as zero demand.';
+const LEGACY_MODEL_VERSION = 'daily-demand-v2-verified-coverage';
+const MODEL_VERSION = 'daily-demand-v3-chronological-evaluation';
+const MIN_TRAINING_SAMPLES = 21;
+const EVALUATION_METRIC_DESCRIPTIONS = {
+  mae: 'Mean absolute error in units sold per day; lower is better.',
+  rmse: 'Root mean squared error in units sold per day; lower is better and larger errors are penalized more.',
+  mape: 'Mean absolute percentage error over non-zero actual test observations only; unavailable when the holdout has no non-zero actual values.',
+  smape: 'Symmetric mean absolute percentage error over all test observations; lower is better and zero/zero pairs contribute zero.',
+  r2: 'Coefficient of determination; unavailable when the holdout has fewer than two observations or constant actual demand.',
+};
 const BACKEND_DIRECTORY = fileURLToPath(new URL('../../', import.meta.url));
 const FORECASTING_DIRECTORY = fileURLToPath(
   new URL('../../forecasting/', import.meta.url),
@@ -40,6 +49,53 @@ export function normalizeSaleDate(value) {
     throw new TypeError('Completed sales data contains an invalid sale date.');
   }
   return dateText;
+}
+
+export function summarizeCoverage(rows) {
+  const completeRows = rows.filter((row) => row.coverage_status === 'complete');
+  const completeDates = completeRows.map((row) => row.coverage_date);
+  const sources = new Set(rows.map((row) => row.data_source));
+  const syntheticReferences = new Set(
+    rows
+      .filter((row) => row.data_source === 'synthetic_demo')
+      .map((row) => row.source_reference),
+  );
+  const noGaps = completeDates.every((value, index) => {
+    if (!validDate(value)) return false;
+    if (index === 0) return true;
+    const previous = new Date(`${completeDates[index - 1]}T00:00:00Z`);
+    previous.setUTCDate(previous.getUTCDate() + 1);
+    return previous.toISOString().slice(0, 10) === value;
+  });
+  const sourceIsConsistent = sources.size === 1
+    && (sources.has('business') || (
+      sources.has('synthetic_demo') && syntheticReferences.size === 1
+    ));
+  const verified = rows.length > 0
+    && completeRows.length === rows.length
+    && noGaps
+    && sourceIsConsistent;
+  const status = rows.length === 0
+    ? 'untracked'
+    : verified
+      ? 'verified'
+      : 'incomplete';
+  return {
+    status,
+    first_verified_date: verified ? completeDates[0] : null,
+    latest_verified_date: verified ? completeDates[completeDates.length - 1] : null,
+    verified_calendar_days: completeRows.length,
+    data_source: sources.size === 1 ? [...sources][0] : null,
+    source_reference: syntheticReferences.size === 1
+      ? [...syntheticReferences][0]
+      : null,
+    verified_coverage_dates: verified ? completeDates : [],
+    warning: status === 'verified'
+      ? null
+      : status === 'incomplete'
+        ? INCOMPLETE_COVERAGE_WARNING
+        : COVERAGE_WARNING,
+  };
 }
 
 export class ForecastingUnavailableError extends Error {
@@ -185,13 +241,13 @@ async function loadBusinessData(
   { includeSalesSummary = true } = {},
 ) {
   requireDatabase();
-  const historySummaryQuery = includeSalesSummary
+  const observedHistorySummaryQuery = includeSalesSummary
     ? pool.query(
         `SELECT
            si.product_id,
-           MIN(s.sale_date::date)::text AS first_sale_date,
-           MAX(s.sale_date::date)::text AS last_sale_date,
-           COUNT(DISTINCT s.sale_date::date) AS recorded_sale_days
+           MIN((s.sale_date AT TIME ZONE 'UTC')::date)::text AS first_sale_date,
+           MAX((s.sale_date AT TIME ZONE 'UTC')::date)::text AS last_sale_date,
+           COUNT(DISTINCT (s.sale_date AT TIME ZONE 'UTC')::date)::int AS recorded_sale_days
          FROM sales s
          JOIN sale_items si
            ON si.business_id = s.business_id
@@ -203,7 +259,40 @@ async function loadBusinessData(
         [businessId],
       )
     : Promise.resolve({ rows: [] });
-  const [businessResult, productsResult, historyResult] = await Promise.all([
+  const verifiedHistorySummaryQuery = includeSalesSummary
+    ? pool.query(
+        `SELECT
+           si.product_id,
+           MIN((s.sale_date AT TIME ZONE 'UTC')::date)::text AS first_sale_date,
+           MAX((s.sale_date AT TIME ZONE 'UTC')::date)::text AS last_sale_date,
+           COUNT(DISTINCT (s.sale_date AT TIME ZONE 'UTC')::date)::int AS recorded_sale_days
+         FROM sales s
+         JOIN sale_items si
+           ON si.business_id = s.business_id
+          AND si.sale_id = s.id
+         JOIN business_daily_sales_coverage c
+           ON c.business_id = s.business_id
+          AND c.coverage_date = (s.sale_date AT TIME ZONE 'UTC')::date
+          AND c.coverage_status = 'complete'
+          AND c.data_source = s.data_source
+          AND (
+            c.data_source <> 'synthetic_demo'
+            OR c.source_reference = s.source_reference
+          )
+         WHERE s.business_id = $1
+           AND s.status = 'completed'
+         GROUP BY si.product_id
+         ORDER BY si.product_id`,
+        [businessId],
+      )
+    : Promise.resolve({ rows: [] });
+  const [
+    businessResult,
+    productsResult,
+    observedHistoryResult,
+    verifiedHistoryResult,
+    coverageResult,
+  ] = await Promise.all([
     pool.query(
       'SELECT id, CURRENT_DATE::text AS as_of_date FROM businesses WHERE id = $1',
       [businessId],
@@ -230,18 +319,36 @@ async function loadBusinessData(
        ORDER BY p.name, p.id`,
       [businessId],
     ),
-    historySummaryQuery,
+    observedHistorySummaryQuery,
+    verifiedHistorySummaryQuery,
+    pool.query(
+      `SELECT coverage_date::text AS coverage_date, coverage_status,
+              data_source, source_reference
+       FROM business_daily_sales_coverage
+       WHERE business_id = $1
+       ORDER BY coverage_date`,
+      [businessId],
+    ),
   ]);
   if (businessResult.rowCount === 0) return null;
 
-  const historySummaries = new Map();
-  for (const row of historyResult.rows) {
-    historySummaries.set(String(row.product_id), {
+  const makeSummaryMap = (rows) => new Map(rows.map((row) => [
+    String(row.product_id),
+    {
       first_sale_date: String(row.first_sale_date).slice(0, 10),
       last_sale_date: String(row.last_sale_date).slice(0, 10),
       recorded_sale_days: Number(row.recorded_sale_days),
-    });
-  }
+    },
+  ]));
+  const observedHistorySummaries = makeSummaryMap(observedHistoryResult.rows);
+  const verifiedHistorySummaries = makeSummaryMap(verifiedHistoryResult.rows);
+  const {
+    verified_coverage_dates: verifiedCoverageDates,
+    ...coverage
+  } = summarizeCoverage(coverageResult.rows);
+  const historySummaries = coverage.status === 'verified'
+    ? verifiedHistorySummaries
+    : observedHistorySummaries;
   return {
     asOfDate: String(businessResult.rows[0].as_of_date).slice(0, 10),
     products: productsResult.rows.map((row) => ({
@@ -252,11 +359,8 @@ async function loadBusinessData(
       reorder_level: Number(row.reorder_level),
     })),
     historySummaries,
-    coverage: {
-      status: COVERAGE_STATUS,
-      latest_verified_date: null,
-      warning: COVERAGE_WARNING,
-    },
+    coverage,
+    verifiedCoverageDates,
   };
 }
 
@@ -265,17 +369,26 @@ async function loadDailyHistories(businessId, productIds) {
   const result = await pool.query(
     `SELECT
        si.product_id,
-       s.sale_date::date::text AS sale_date,
+       (s.sale_date AT TIME ZONE 'UTC')::date::text AS sale_date,
        SUM(si.quantity) AS quantity_sold
      FROM sales s
      JOIN sale_items si
        ON si.business_id = s.business_id
       AND si.sale_id = s.id
+     JOIN business_daily_sales_coverage c
+       ON c.business_id = s.business_id
+      AND c.coverage_date = (s.sale_date AT TIME ZONE 'UTC')::date
+      AND c.coverage_status = 'complete'
+      AND c.data_source = s.data_source
+      AND (
+        c.data_source <> 'synthetic_demo'
+        OR c.source_reference = s.source_reference
+      )
      WHERE s.business_id = $1
        AND s.status = 'completed'
        AND si.product_id = ANY($2::bigint[])
-     GROUP BY si.product_id, s.sale_date::date
-     ORDER BY si.product_id, s.sale_date::date`,
+     GROUP BY si.product_id, (s.sale_date AT TIME ZONE 'UTC')::date
+     ORDER BY si.product_id, (s.sale_date AT TIME ZONE 'UTC')::date`,
     [businessId, productIds],
   );
   const histories = new Map();
@@ -291,25 +404,26 @@ async function loadDailyHistories(businessId, productIds) {
   return histories;
 }
 
-function getHistorySummaryStats(summary, asOfDate) {
+function getHistorySummaryStats(summary, coverage, asOfDate) {
   const firstDate = summary?.first_sale_date ?? null;
   const lastSaleDate = summary?.last_sale_date ?? null;
+  const isVerified = coverage.status === 'verified';
   return {
-    first_date: firstDate,
-    last_date: lastSaleDate,
+    first_date: coverage.first_verified_date ?? firstDate,
+    last_date: coverage.latest_verified_date ?? lastSaleDate,
     last_sale_date: lastSaleDate,
-    as_of_date: asOfDate ?? null,
-    latest_verified_date: null,
-    coverage_status: COVERAGE_STATUS,
-    calendar_days: 0,
-    verified_calendar_days: 0,
+    as_of_date: coverage.latest_verified_date ?? asOfDate ?? null,
+    latest_verified_date: coverage.latest_verified_date,
+    coverage_status: coverage.status,
+    calendar_days: coverage.verified_calendar_days,
+    verified_calendar_days: coverage.verified_calendar_days,
     observed_sale_days: summary?.recorded_sale_days ?? 0,
-    positive_demand_days: 0,
+    positive_demand_days: isVerified ? summary?.recorded_sale_days ?? 0 : 0,
     recorded_positive_demand_days: summary?.recorded_sale_days ?? 0,
   };
 }
 
-function getHistoryStats(records = [], asOfDate) {
+function getHistoryStats(records = [], coverage, asOfDate) {
   const dates = records
     .map((row) => normalizeSaleDate(row.sale_date))
     .sort();
@@ -325,6 +439,7 @@ function getHistoryStats(records = [], asOfDate) {
           ).size,
         }
       : null,
+    coverage,
     asOfDate,
   );
 }
@@ -332,7 +447,11 @@ function getHistoryStats(records = [], asOfDate) {
 export function historyEligibility(stats) {
   const reasons = [];
   if (stats.coverage_status !== 'verified') {
-    reasons.push(COVERAGE_WARNING);
+    reasons.push(
+      stats.coverage_status === 'incomplete'
+        ? INCOMPLETE_COVERAGE_WARNING
+        : COVERAGE_WARNING,
+    );
   }
   if (stats.verified_calendar_days < MIN_HISTORY_DAYS) {
     reasons.push(
@@ -368,8 +487,19 @@ function validMetrics(metrics) {
     )
     && Number.isInteger(metrics.mape_observations)
     && metrics.mape_observations >= 0;
+  const additionalMetricsValid = valid
+    && Number.isFinite(metrics.smape)
+    && metrics.smape >= 0
+    && metrics.smape <= 200
+    && (
+      metrics.r2 === null
+      || Number.isFinite(metrics.r2)
+    )
+    && Number.isInteger(metrics.observations)
+    && metrics.observations > 0
+    && metrics.mape_observations <= metrics.observations;
   return Boolean(
-    valid
+    additionalMetricsValid
     && (
       metrics.mape === null
         ? metrics.mape_observations === 0
@@ -378,15 +508,119 @@ function validMetrics(metrics) {
   );
 }
 
+function validPredictionSeries(series, metadata) {
+  if (
+    !Array.isArray(series)
+    || series.length !== metadata.test_observations
+    || series.length === 0
+  ) {
+    return false;
+  }
+  for (let index = 0; index < series.length; index += 1) {
+    const point = series[index];
+    if (
+      !validDate(point.date)
+      || !Number.isFinite(point.actual_demand)
+      || point.actual_demand < 0
+      || !Number.isFinite(point.predicted_demand)
+      || point.predicted_demand < 0
+    ) {
+      return false;
+    }
+    if (index > 0) {
+      const previous = new Date(`${series[index - 1].date}T00:00:00Z`);
+      previous.setUTCDate(previous.getUTCDate() + 1);
+      if (previous.toISOString().slice(0, 10) !== point.date) return false;
+    }
+  }
+  return series[0].date === metadata.evaluation_test_from
+    && series.at(-1).date === metadata.evaluation_test_through;
+}
+
+function validModelComparison(comparison, selectedAlgorithm, testObservations) {
+  return Array.isArray(comparison)
+    && comparison.length >= 2
+    && comparison.some((row) => row.algorithm === selectedAlgorithm && row.selected)
+    && comparison.some((row) => row.algorithm === 'moving_average_7_day')
+    && comparison.every((row) => (
+      typeof row.algorithm === 'string'
+      && typeof row.selected === 'boolean'
+      && row.metrics?.observations === testObservations
+      && validMetrics(row.metrics)
+    ));
+}
+
 export function isValidatedModelMetadata(metadata, businessId, productId) {
   return Boolean(
     metadata
     && metadata.model_version === MODEL_VERSION
     && metadata.coverage_status === 'verified'
+    && ['business', 'synthetic_demo'].includes(metadata.coverage_source)
     && String(metadata.business_id) === String(businessId)
     && String(metadata.product_id) === String(productId)
     && typeof metadata.training_run_id === 'string'
     && metadata.training_run_id.length > 0
+    && metadata.evaluation_method === 'chronological_rolling_one_day_ahead'
+    && metadata.model_selection_metric === 'validation_mae'
+    && Number.isInteger(metadata.training_observations)
+    && metadata.training_observations >= MIN_TRAINING_SAMPLES
+    && Number.isInteger(metadata.validation_observations)
+    && metadata.validation_observations >= 1
+    && Number.isInteger(metadata.model_fit_observations)
+    && metadata.model_fit_observations
+      === metadata.training_observations + metadata.validation_observations
+    && Number.isInteger(metadata.test_observations)
+    && metadata.test_observations >= 2
+    && metadata.evaluation_horizon_days === metadata.test_observations
+    && validDate(metadata.training_data_from)
+    && validDate(metadata.training_data_through)
+    && validDate(metadata.validation_data_from)
+    && validDate(metadata.validation_data_through)
+    && validDate(metadata.model_fit_data_through)
+    && validDate(metadata.evaluation_test_from)
+    && validDate(metadata.evaluation_test_through)
+    && validDate(metadata.latest_verified_coverage_date)
+    && metadata.training_data_from <= metadata.training_data_through
+    && metadata.training_data_through < metadata.validation_data_from
+    && metadata.validation_data_from <= metadata.validation_data_through
+    && metadata.validation_data_through === metadata.model_fit_data_through
+    && metadata.model_fit_data_through < metadata.evaluation_test_from
+    && metadata.evaluation_test_from <= metadata.evaluation_test_through
+    && metadata.latest_verified_coverage_date >= metadata.evaluation_test_through
+    && validMetrics(metadata.selected_test_metrics)
+    && validPredictionSeries(metadata.selected_test_predictions, metadata)
+    && validModelComparison(
+      metadata.model_comparison,
+      metadata.algorithm,
+      metadata.test_observations,
+    ),
+  );
+}
+
+function isLegacyForecastableMetadata(metadata, businessId, productId) {
+  const metrics = metadata?.selected_test_metrics;
+  const validLegacyMetrics = metrics
+    && Number.isFinite(metrics.mae)
+    && metrics.mae >= 0
+    && Number.isFinite(metrics.rmse)
+    && metrics.rmse >= 0
+    && Number.isInteger(metrics.mape_observations)
+    && metrics.mape_observations >= 0
+    && (
+      metrics.mape === null
+        ? metrics.mape_observations === 0
+        : Number.isFinite(metrics.mape) && metrics.mape >= 0
+    );
+  return Boolean(
+    metadata
+    && metadata.model_version === LEGACY_MODEL_VERSION
+    && metadata.coverage_status === 'verified'
+    && String(metadata.business_id) === String(businessId)
+    && String(metadata.product_id) === String(productId)
+    && typeof metadata.training_run_id === 'string'
+    && metadata.training_run_id.length > 0
+    && typeof metadata.algorithm === 'string'
+    && metadata.algorithm.length > 0
     && metadata.evaluation_method === 'chronological_rolling_one_day_ahead'
     && validDate(metadata.training_data_from)
     && validDate(metadata.training_data_through)
@@ -397,8 +631,13 @@ export function isValidatedModelMetadata(metadata, businessId, productId) {
     && metadata.training_data_through < metadata.evaluation_test_from
     && metadata.evaluation_test_from <= metadata.evaluation_test_through
     && metadata.latest_verified_coverage_date >= metadata.evaluation_test_through
-    && validMetrics(metadata.selected_test_metrics),
+    && validLegacyMetrics
   );
+}
+
+export function isForecastableModelMetadata(metadata, businessId, productId) {
+  return isValidatedModelMetadata(metadata, businessId, productId)
+    || isLegacyForecastableMetadata(metadata, businessId, productId);
 }
 
 export function classifyInventoryRecommendation(product, forecast) {
@@ -495,7 +734,7 @@ function observedHistory(records, maximumCalendarDays = 90) {
 function productWithReadiness(product, stats, metadata, businessId) {
   const reasons = historyEligibility(stats);
   const incompleteCoverage = stats.coverage_status !== 'verified';
-  const validMetadata = isValidatedModelMetadata(
+  const validMetadata = isForecastableModelMetadata(
     metadata,
     businessId,
     product.product_id,
@@ -542,6 +781,7 @@ export async function getForecastOverview(businessId) {
       const metadata = await readModelMetadata(businessId, product.product_id);
       const stats = getHistorySummaryStats(
         businessData.historySummaries.get(product.product_id),
+        businessData.coverage,
         businessData.asOfDate,
       );
       return productWithReadiness(
@@ -592,32 +832,16 @@ export async function getForecastOverview(businessId) {
 
 async function loadProduct(businessId, productId) {
   requireDatabase();
-  const [productResult, historyResult] = await Promise.all([
+  const businessData = await loadBusinessData(businessId);
+  if (!businessData) return null;
+  const product = businessData.products.find(
+    (row) => row.product_id === String(productId),
+  );
+  if (!product) return null;
+  const [historyResult, verifiedHistories] = await Promise.all([
     pool.query(
       `SELECT
-         p.id AS product_id,
-         p.name AS product_name,
-         p.sku,
-         p.stock_quantity AS current_stock,
-         p.reorder_level,
-         p.updated_at,
-         CURRENT_DATE::text AS as_of_date,
-         c.name AS category_name,
-         s.name AS supplier_name
-       FROM products p
-       LEFT JOIN categories c
-         ON c.business_id = p.business_id
-        AND c.id = p.category_id
-       LEFT JOIN suppliers s
-         ON s.business_id = p.business_id
-        AND s.id = p.supplier_id
-       WHERE p.business_id = $1
-         AND p.id = $2`,
-      [businessId, productId],
-    ),
-    pool.query(
-      `SELECT
-         s.sale_date::date::text AS sale_date,
+         (s.sale_date AT TIME ZONE 'UTC')::date::text AS sale_date,
          SUM(si.quantity) AS quantity_sold
        FROM sales s
        JOIN sale_items si
@@ -626,20 +850,18 @@ async function loadProduct(businessId, productId) {
        WHERE s.business_id = $1
          AND si.product_id = $2
          AND s.status = 'completed'
-       GROUP BY s.sale_date::date
-       ORDER BY s.sale_date::date`,
+       GROUP BY (s.sale_date AT TIME ZONE 'UTC')::date
+       ORDER BY (s.sale_date AT TIME ZONE 'UTC')::date`,
       [businessId, productId],
     ),
+    loadDailyHistories(businessId, [productId]),
   ]);
-  if (productResult.rowCount === 0) return null;
   return {
-    product: {
-      ...productResult.rows[0],
-      product_id: String(productResult.rows[0].product_id),
-      current_stock: Number(productResult.rows[0].current_stock),
-      reorder_level: Number(productResult.rows[0].reorder_level),
-    },
-    asOfDate: String(productResult.rows[0].as_of_date).slice(0, 10),
+    product,
+    asOfDate: businessData.asOfDate,
+    coverage: businessData.coverage,
+    verifiedCoverageDates: businessData.verifiedCoverageDates,
+    verifiedHistory: verifiedHistories.get(String(productId)) ?? [],
     history: historyResult.rows.map((row) => ({
       sale_date: normalizeSaleDate(row.sale_date),
       quantity_sold: row.quantity_sold,
@@ -667,6 +889,7 @@ function statusWithoutForecast(
           training_run_id: metadata.training_run_id,
           model_version: metadata.model_version,
           coverage_status: metadata.coverage_status,
+          coverage_source: metadata.coverage_source,
           algorithm: metadata.algorithm,
         }
       : null,
@@ -696,9 +919,19 @@ export async function getProductForecast(
 ) {
   const loaded = await loadProduct(businessId, productId);
   if (!loaded) return null;
-  const stats = getHistoryStats(loaded.history, loaded.asOfDate);
+  const verifiedHistory = loaded.coverage.status === 'verified'
+    ? loaded.verifiedHistory
+    : loaded.history;
+  const stats = getHistoryStats(
+    verifiedHistory,
+    loaded.coverage,
+    loaded.asOfDate,
+  );
+  const displayHistory = loaded.coverage.status === 'verified'
+    ? loaded.verifiedHistory
+    : loaded.history;
   const metadata = await readModelMetadata(businessId, productId);
-  const validMetadata = isValidatedModelMetadata(
+  const validMetadata = isForecastableModelMetadata(
     metadata,
     businessId,
     productId,
@@ -708,7 +941,7 @@ export async function getProductForecast(
       product: loaded.product,
       horizon_days: horizonDays,
       ...statusWithoutForecast(
-        loaded.history,
+        displayHistory,
         stats,
         'incomplete_data_coverage',
       ),
@@ -716,7 +949,7 @@ export async function getProductForecast(
   }
   if (historyEligibility(stats).length > 0) {
     const unavailable = statusWithoutForecast(
-      loaded.history,
+      displayHistory,
       stats,
       'insufficient_history',
     );
@@ -731,7 +964,7 @@ export async function getProductForecast(
       product: loaded.product,
       horizon_days: horizonDays,
       ...statusWithoutForecast(
-        loaded.history,
+        displayHistory,
         stats,
         metadata ? 'unvalidated_model' : 'model_not_trained',
       ),
@@ -742,9 +975,11 @@ export async function getProductForecast(
     action: 'forecast',
     business_id: businessId,
     product: { product_id: productId },
-    history: loaded.history,
+    history: loaded.verifiedHistory,
     horizon_days: horizonDays,
     as_of_date: loaded.asOfDate,
+    verified_coverage_dates: loaded.verifiedCoverageDates,
+    coverage_source: loaded.coverage.data_source,
   });
   if (result.status !== 'ready') {
     return {
@@ -780,6 +1015,7 @@ export async function getForecastRecommendations(
       product,
       historyStats: getHistorySummaryStats(
         businessData.historySummaries.get(product.product_id),
+        businessData.coverage,
         businessData.asOfDate,
       ),
       metadata: await readModelMetadata(businessId, product.product_id),
@@ -789,7 +1025,7 @@ export async function getForecastRecommendations(
     ({ product, historyStats, metadata }) =>
       historyStats.coverage_status === 'verified'
       && historyEligibility(historyStats).length === 0
-      && isValidatedModelMetadata(
+      && isForecastableModelMetadata(
         metadata,
         businessId,
         product.product_id,
@@ -806,6 +1042,8 @@ export async function getForecastRecommendations(
       business_id: businessId,
       horizon_days: horizonDays,
       as_of_date: businessData.asOfDate,
+      verified_coverage_dates: businessData.verifiedCoverageDates,
+      coverage_source: businessData.coverage.data_source,
       products: trainable.map(({ product }) => ({
         product_id: product.product_id,
         history: histories.get(product.product_id) ?? [],
@@ -953,7 +1191,9 @@ export async function getForecastRecommendations(
       'Available stock cannot be calculated because reserved and unavailable quantities are not stored; current_stock is on-hand stock.',
       'The schema does not provide supplier lead time or safety stock; reorder points and order quantities are not calculated.',
       'No business-defined overstock threshold is configured; overstock risk is not classified.',
-      'Recommendations use the configured reorder level and a validated model forecast when available. Daily sales coverage is not currently tracked, so model forecasts are withheld and missing periods are not treated as zero demand.',
+      businessData.coverage.status === 'verified'
+        ? `Recommendations use the configured reorder level and a validated model forecast when available. Complete daily coverage is verified through ${businessData.coverage.latest_verified_date}; days without matching sales are treated as zero only within this verified source.`
+        : `Recommendations use the configured reorder level and a validated model forecast when available. ${businessData.coverage.warning}`,
     ],
     coverage: businessData.coverage,
     products,
@@ -980,16 +1220,23 @@ export async function getForecastModelPerformance(businessId) {
     includeSalesSummary: false,
   });
   if (!businessData) return null;
+  if (businessData.products.length === 0) {
+    return {
+      status: 'not_trained',
+      trained_models: 0,
+      coverage: businessData.coverage,
+      reason: 'No products are available for model evaluation.',
+      metrics: EVALUATION_METRIC_DESCRIPTIONS,
+      models: [],
+    };
+  }
   if (businessData.coverage.status !== 'verified') {
     return {
       status: 'data_coverage_unverified',
       trained_models: 0,
       coverage: businessData.coverage,
-      metrics: {
-        mae: 'Mean absolute error in units sold per day; lower is better.',
-        rmse: 'Root mean squared error in units sold per day; lower is better and larger errors are penalized more.',
-        mape: 'Mean absolute percentage error over non-zero actual test observations only; unavailable when the holdout has no non-zero actual values.',
-      },
+      reason: businessData.coverage.warning,
+      metrics: EVALUATION_METRIC_DESCRIPTIONS,
       models: [],
     };
   }
@@ -1005,15 +1252,29 @@ export async function getForecastModelPerformance(businessId) {
         sku: product.sku,
         training_run_id: metadata.training_run_id,
         model_version: metadata.model_version,
+        coverage_status: metadata.coverage_status,
+        coverage_source: metadata.coverage_source,
         algorithm: metadata.algorithm,
         trained_at: metadata.trained_at,
         training_data_from: metadata.training_data_from,
         training_data_through: metadata.training_data_through,
+        training_observations: metadata.training_observations,
+        validation_data_from: metadata.validation_data_from,
+        validation_data_through: metadata.validation_data_through,
+        validation_observations: metadata.validation_observations,
+        model_fit_data_through: metadata.model_fit_data_through,
+        model_fit_observations: metadata.model_fit_observations,
         evaluation_test_from: metadata.evaluation_test_from,
         evaluation_test_through: metadata.evaluation_test_through,
+        test_observations: metadata.test_observations,
+        evaluation_method: metadata.evaluation_method,
+        evaluation_status: 'validated',
         validation_metrics: metadata.validation_metrics,
         selected_test_metrics: metadata.selected_test_metrics,
         baseline_test_metrics: metadata.baseline_test_metrics,
+        model_comparison: metadata.model_comparison,
+        selected_test_predictions: metadata.selected_test_predictions,
+        model_selection_metric: metadata.model_selection_metric,
         selected_beats_baseline_on_validation:
           metadata.selected_beats_baseline_on_validation,
       };
@@ -1023,11 +1284,8 @@ export async function getForecastModelPerformance(businessId) {
   return {
     status: trainedModels.length ? 'available' : 'not_trained',
     trained_models: trainedModels.length,
-    metrics: {
-      mae: 'Mean absolute error in units sold per day; lower is better.',
-      rmse: 'Root mean squared error in units sold per day; lower is better and larger errors are penalized more.',
-      mape: 'Mean absolute percentage error over non-zero actual test observations only; unavailable when the holdout has no non-zero actual values.',
-    },
+    coverage: businessData.coverage,
+    metrics: EVALUATION_METRIC_DESCRIPTIONS,
     models: trainedModels,
   };
 }
@@ -1064,6 +1322,7 @@ async function trainBusinessForecastModels(businessId) {
       products: products.map((product) => {
         const stats = getHistorySummaryStats(
           businessData.historySummaries.get(product.product_id),
+          businessData.coverage,
           businessData.asOfDate,
         );
         return {
@@ -1080,6 +1339,7 @@ async function trainBusinessForecastModels(businessId) {
     return historyEligibility(
       getHistorySummaryStats(
         businessData.historySummaries.get(product.product_id),
+        businessData.coverage,
         businessData.asOfDate,
       ),
     ).length === 0;
@@ -1095,6 +1355,7 @@ async function trainBusinessForecastModels(businessId) {
       products: products.map((product) => {
         const stats = getHistorySummaryStats(
           businessData.historySummaries.get(product.product_id),
+          businessData.coverage,
           businessData.asOfDate,
         );
         return {
@@ -1115,6 +1376,8 @@ async function trainBusinessForecastModels(businessId) {
   const result = await runPython({
     action: 'train',
     as_of_date: businessData.asOfDate,
+    verified_coverage_dates: businessData.verifiedCoverageDates,
+    coverage_source: businessData.coverage.data_source,
     products: eligibleProducts,
     histories: Object.fromEntries(
       eligibleProducts.map((product) => [
@@ -1133,6 +1396,7 @@ async function trainBusinessForecastModels(businessId) {
       if (trainedResult) return trainedResult;
       const stats = getHistorySummaryStats(
         businessData.historySummaries.get(product.product_id),
+        businessData.coverage,
         businessData.asOfDate,
       );
       return {
