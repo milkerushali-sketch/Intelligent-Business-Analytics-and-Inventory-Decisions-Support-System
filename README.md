@@ -7,7 +7,6 @@ An AI-powered, full-stack SaaS business analytics platform designed to simplify 
 - **Email:** `demo@inventory.local`
 - **Password:** `DemoInventory2026!`
 
-
 ## Key Modules
 
 ### 1. Inventory Management:
@@ -42,6 +41,7 @@ Authentication, role-based access control, and business account management.
 |Data Analytics       | Python, Pandas, NumPy  |
 |Machine Learning     | Scikit-learn, FastAPI  |
 |Generative AI        | IBM watsonx.ai, Granite|
+|Generative AI        | gemini-3.8-flash       |
 |Business Intelligence| Microsoft Power BI     |
 |Automation           | n8n, MCP               |
 |Version Control      | Git, GitHub            |
@@ -105,8 +105,10 @@ frontend configuration or commit it to source control.
                       |
        Node API / services
         |            |
-  Python worker   watsonx.ai
-  Forecasting    Assistant
+  Python worker   watsonx.ai / Gemini
+        |            |
+    Demand         AI Business
+  Forecasting       Assistant
                       |
                   Power BI
 ```
@@ -197,11 +199,13 @@ Intelligent-Business-Analytics-and-Inventory-Decisions-Support-System/
 The frontend and backend have separate package manifests; start each in its own
 terminal.
 
-1. Configure `Backend/.env` from `Backend/.env.example`. Set a local PostgreSQL
-   `DATABASE_URL`, the frontend origin, and a stable `SESSION_SECRET` of at
-   least 32 bytes. Keep credentials out of source control.
+1. Configure `Backend/.env` from `Backend/.env.example`.
+   Set a local PostgreSQL
+   - `DATABASE_URL`, the frontend origin, and a stable `SESSION_SECRET` of at least 32 bytes. Keep credentials out of source control.
+
 2. Apply the checked-in database migrations to a local development database
-   deliberately. The application does not run migrations at startup.
+   deliberately.
+   - The application does not run migrations at startup.
 3. Start the backend:
 
    ```powershell
@@ -209,6 +213,7 @@ terminal.
    npm install
    npm run dev
    ```
+
 4. Start the frontend in a second terminal:
 
    ```powershell
@@ -216,14 +221,6 @@ terminal.
    npm install
    npm run dev
    ```
-
-The frontend development configuration defaults to `http://localhost:5000/api`
-when `VITE_API_BASE_URL` is unset. For deployed builds, set
-`VITE_API_BASE_URL` to the HTTPS backend origin; the shared client adds one
-`/api` path suffix.
-
-Prerequisites: Node.js and npm, PostgreSQL, and Python plus the dependencies in
-`Backend/forecasting/requirements.txt` if forecasting workers are being used.
 
 ```
 
@@ -281,3 +278,4 @@ Prerequisites: Node.js and npm, PostgreSQL, and Python plus the dependencies in
 ---
 
 Transforming business operations through AI, automation, and data-driven intelligence.
+```
