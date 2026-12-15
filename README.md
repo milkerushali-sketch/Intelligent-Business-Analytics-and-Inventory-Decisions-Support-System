@@ -189,7 +189,6 @@ Intelligent-Business-Analytics-and-Inventory-Decisions-Support-System/
 │   ├── .env.example
 │   └── package.json
 ├── PowerBI/
-├── .github/
 ├── .gitignore
 └── README.md
 ```
@@ -213,8 +212,9 @@ terminal.
    npm install
    npm run dev
    ```
-
 4. Start the frontend in a second terminal:
+
+
 
    ```powershell
    cd Frontend
@@ -222,7 +222,7 @@ terminal.
    npm run dev
    ```
 
-```
+
 
 ## CI/CD & Deployment
 
